@@ -30,7 +30,7 @@ Run `godot --headless --path game --editor --import --quit`, then `godot --headl
 3. Two matched hazard traces: place an anchor, lead the warning elsewhere, recall on the active tick and compare to no recall; then leave the warning at the anchor, move out and make the same comparison. Sign of the outcome reverses without iframes. Check cooldown, expiry/exclusive boundary, input state unchanged and same replay.
 4. Instantiate the actual scene: keyboard places anchor, held input never auto-recasts, gamepad recalls it, guide and overlay follow state, ticket is rejected.
 
-## Next candidate pair (design only; not counted, not implemented)
+## Next candidate pair (now in isolated design drills; not in the live route)
 
 | Candidate | New tactical decision (not a numerical variant) | Required counterexample before activation |
 |---|---|---|
@@ -38,3 +38,5 @@ Run `godot --headless --path game --editor --import --quit`, then `godot --headl
 | Ловчий: «Ложный след» | Lay a single-use decoy that can alter the *next target choice* for one enemy warning. It cannot change a lock already telegraphed; no trap damage and no reposition for the player. | A poorly placed decoy draws the strike across the player's intended path; an already locked warning remains identical. No new target if no valid new enemy intent. |
 
 Before either pair counts for the vertical slice, integrate explicit versioned authority replay/loadout, discoverable player bindings and safe old-run replay; test ordinary and boss routes with both input modes and run the independent counter-policy balance/readability gates. Training-only tests do not replace these steps.
+
+The subsequent [ruleset proposal](SKILL_RULESET_PROPOSAL.md) documents the two executable drills and preserves the distinction between training, design proofs and actual campaign availability.

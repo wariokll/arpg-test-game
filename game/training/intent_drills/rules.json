@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "stone_debt": {"origin":"counter","label":"Долг камня","hold_ticks":12,"scope":"fixture","payout":"delay_next_approach","cost":"unspent_riposte"},
+  "false_trail": {"origin":"trapper","label":"Ложный след","reach":216,"diagonal":153,"ttl":60,"cooldown":80,"scope":"fixture","payout":"redirect_next_intent","cost":"one_action"}
+}

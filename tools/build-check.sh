@@ -44,6 +44,11 @@ for platform in Linux Windows; do
     grep -Eq '^TERMINAL LINGER PASS checks=[1-9][0-9]*$' "$run/$platform.terminal_linger.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/skill_pair_lab.gd") 2>&1 | tee "$run/$platform.skill-pair-lab.log"
     grep -Eq '^SKILL PAIR LAB checks=[1-9][0-9]* failures=0$' "$run/$platform.skill-pair-lab.log"
+    for case in intent_drills skill_frames_v2; do
+        (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/$case.gd") 2>&1 | tee "$run/$platform.$case.log"
+    done
+    grep -Eq '^INTENT DRILLS checks=[1-9][0-9]* failures=0$' "$run/$platform.intent_drills.log"
+    grep -Eq '^SKILL FRAME V2 checks=[1-9][0-9]* failures=0$' "$run/$platform.skill_frames_v2.log"
     mkdir -p "$run/$platform.host-ledger"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_challenge.gd") 2>&1 | tee "$run/$platform.challenge.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/host_expedition.gd" -- "$run/$platform.host-ledger") 2>&1 | tee "$run/$platform.host.log"

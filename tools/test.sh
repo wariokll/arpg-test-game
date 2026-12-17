@@ -22,6 +22,12 @@ grep -Eq '^COMBAT SIGNATURES PASS checks=[1-9][0-9]*$' "$run/combat-signatures.l
 "$godot" --headless --path "$root/game" --script "$root/tests/skill_pair_lab.gd" 2>&1 | tee "$run/skill-pair-lab.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/skill-pair-lab.log"; then exit 1; fi
 grep -Eq '^SKILL PAIR LAB checks=[1-9][0-9]* failures=0$' "$run/skill-pair-lab.log"
+for case in intent_drills skill_frames_v2; do
+    "$godot" --headless --path "$root/game" --script "$root/tests/$case.gd" 2>&1 | tee "$run/$case.log"
+    if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/$case.log"; then exit 1; fi
+done
+grep -Eq '^INTENT DRILLS checks=[1-9][0-9]* failures=0$' "$run/intent_drills.log"
+grep -Eq '^SKILL FRAME V2 checks=[1-9][0-9]* failures=0$' "$run/skill_frames_v2.log"
 GODOT_BIN="$godot" bash "$root/tests/items_check.sh"
 bash "$root/tools/verify-data.sh"
 GODOT_BIN="$godot" bash "$root/tools/validator/test.sh"
