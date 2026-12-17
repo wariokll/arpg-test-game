@@ -2,6 +2,7 @@ extends Control
 ## Read-only presentation. The combat camera and input inverse stay in world units.
 const C := preload("res://core/combat/fixture_combat.gd")
 const F := preload("res://art/quarry/footprint.gd")
+const Animator := preload("res://art/pixel_quarry/animator.gd")
 const INK := Color("#19262b")
 const TEXT := Color("#f0eee3")
 const WARD := Color("#75ddc7")
@@ -33,19 +34,18 @@ const ASSETS := {
 	"hurt_2": preload("res://art/pixel_quarry/hurt_2.png"),
 }
 var _actors: Dictionary = {}
-var _impacts: Array = []
-var _swing_tick := -100
-
-var snapshot := {}:
-	set(value):
-		_observe(snapshot,value)
-		snapshot = value
+var animator := Animator.new()
+var snapshot := {}
 var art_enabled := true # Regression view: do not hide hazards when no actor art is shown.
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	set_process(false)
 	for base: String in ["guardian","trapper","sentinel","elite","heart_phase1","heart_phase2"]:
-		for key: String in [base,base+"_attack"]:
+		var keys: Array = [base]
+		for pose: String in Animator.POSES:
+			keys.append(base+"_"+pose)
+		for key: String in keys:
 			var file := ART_ROOT+"characters/"+key+".png"
 			if ResourceLoader.exists(file):
 				_actors[key] = load(file)
@@ -53,19 +53,23 @@ func _ready() -> void:
 func pixel_texture(key: String) -> Texture2D:
 	return ASSETS.get(key,_actors.get(key))
 
-func _observe(before: Dictionary, after: Dictionary) -> void:
-	if before.is_empty() or after.is_empty() or int(after.tick)<=int(before.tick):
-		_impacts.clear()
-		_swing_tick = -100
+func observe_snapshot(next: Dictionary, events: Array) -> void:
+	animator.observe(snapshot,next,events)
+	snapshot = next
+	set_process(not next.is_empty() and next.get("outcome") != "running" and animator.settled < Animator.TERMINAL_SECONDS)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	advance_terminal_art(delta)
+
+## Fade the last particles and settle the corpse without advancing the actual battle.
+func advance_terminal_art(delta: float) -> void:
+	if snapshot.is_empty() or snapshot.get("outcome") == "running":
 		return
-	var clock: int = after.tick
-	_impacts = _impacts.filter(func(item: Dictionary) -> bool: return clock-item.tick < 9)
-	if after.light_ready > before.light_ready:
-		_swing_tick = clock
-	if after.enemy_hp < before.enemy_hp:
-		_impacts.append({"tick":clock,"at":Vector2(after.enemy_x,after.enemy_y),"key":"hit"})
-	if after.hp < before.hp:
-		_impacts.append({"tick":clock,"at":Vector2(after.x,after.y),"key":"hurt"})
+	animator.tick_terminal(delta)
+	if animator.settled >= Animator.TERMINAL_SECONDS:
+		set_process(false)
+	queue_redraw()
 
 func scale_pixels() -> float:
 	return minf(size.x / 3150.0, size.y / 1500.0)
@@ -189,9 +193,9 @@ func _impact_ops() -> Array:
 	var ops: Array = []
 	if not art_enabled:
 		return ops
-	for effect: Dictionary in _impacts:
-		var age: int = snapshot.tick-effect.tick
-		if age < 0 or age >= 9:
+	for effect: Dictionary in animator.impacts:
+		var age: int = snapshot.tick-effect.tick+floori(animator.settled*C.HZ)
+		if age < 0 or age >= Animator.IMPACT_TICKS:
 			continue
 		var phase := mini(2,floori(age/3.0))
 		ops.append(_sprite("%s_%d"%[effect.key,phase],screen_point(effect.at)+Vector2(0,-27),Vector2(22,22),2.0))
@@ -230,10 +234,13 @@ func _actor_ops(p: Vector2, enemy: bool) -> Array:
 			"quarry_elite": key = "elite"
 			_: key = "sentinel"
 	var alive: bool = snapshot.enemy_hp > 0 if enemy else snapshot.hp > 0
-	var col := Color.WHITE if alive else Color(0.64,0.69,0.71,0.62)
-	var attacking: bool = snapshot.phase=="active" if enemy else snapshot.tick-_swing_tick<5
-	if alive and attacking and _actors.has(key+"_attack"):
-		key += "_attack"
+	var pose := animator.frame(snapshot,enemy)
+	var posed_key := key+"_"+pose
+	if _actors.has(posed_key):
+		key = posed_key
+	elif pose=="dash" and _actors.has(key+"_walk_b"):
+		key += "_walk_b"
+	var col := Color.WHITE if alive or key.ends_with("_death_a") or key.ends_with("_death_b") else Color(0.64,0.69,0.71,0.62)
 	if art_enabled and _actors.has(key):
 		var dim: Vector2 = _actors[key].get_size()
 		# Actors never inherit camera zoom; their nearest-native pixels stay 2 screen units.
@@ -262,6 +269,18 @@ func _lunge_marker(zone: Dictionary) -> Array:
 	return [F.line_cmd(stem,INK,5.0),F.line_cmd(arrow,INK,5.0),
 		F.line_cmd(stem,F.BONE,2.3),F.line_cmd(arrow,F.BONE,2.3)]
 
+func _travel_ops(player: Vector2) -> Array:
+	var ops: Array = []
+	if not art_enabled or animator.last_travel.is_empty():
+		return ops
+	for i in animator.last_travel.size():
+		var behind := screen_point(animator.last_travel[i])
+		var leading := player if i+1==animator.last_travel.size() else screen_point(animator.last_travel[i+1])
+		if behind.distance_squared_to(leading)>3.0:
+			var tint := Color("#65b6b98a").darkened(float(animator.last_travel.size()-i)*0.12)
+			ops.append(F.line_cmd(PackedVector2Array([behind.lerp(leading,0.4)+Vector2(0,4),leading+Vector2(0,4)]),tint,2.0))
+	return ops
+
 func art_commands() -> Array:
 	var ops: Array = []
 	if art_enabled:
@@ -273,6 +292,8 @@ func art_commands() -> Array:
 	ops.append_array(_field_ops())
 	ops.append_array(_set_ops())
 	ops.append_array(_mine_ops())
+	var player := screen_point(Vector2(snapshot.x,snapshot.y))
+	ops.append_array(_travel_ops(player))
 	var danger := threat_view()
 	var signal_ops: Array = []
 	if not danger.is_empty():
@@ -283,7 +304,6 @@ func art_commands() -> Array:
 			ops.append(signal_ops[0])
 			if danger.mode=="active":
 				ops.append_array(signal_ops.slice(3)) # Hatching stays on the ground.
-	var player := screen_point(Vector2(snapshot.x,snapshot.y))
 	var enemy := screen_point(Vector2(snapshot.enemy_x,snapshot.enemy_y))
 	if player.y <= enemy.y:
 		ops.append_array(_actor_ops(player,false))

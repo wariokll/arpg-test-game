@@ -145,3 +145,47 @@ hit while shifting, and exact one-shot transition events. The two expert
 policies win without a loadout; the old dodge-in-one-direction + held LIGHT
 control loses on this encounter despite dealing some normal damage. This is
 not a win-rate sample, human playtest, or general difficulty/balance result.
+
+## Opt-in equipment rules v1
+
+Trusted caller first validates the owned IDs using `Items.select_loadout`.
+Pass that accepted selection's `rule_ids` to
+`initial_state(origin, encounter, threat, rule_ids)` or
+`replay(origin, frames, encounter, threat, rule_ids)`. The Core does not
+validate item ownership or consume a UI-supplied inventory. The adapter
+`signature_rules.gd::normalize(origin, rule_ids)` accepts only an Array of the
+distinct strings `counterpulse` and `trap_fan` (strict duplicate/unknown/type
+rejection), returns a sorted detached list and selects only the compatible
+rule. Empty and incompatible selections both reproduce the exact former
+simulation and snapshot shape. No rating/HP proposal or numerical stat bonuses
+are applied here. When integrating a durable launcher/replay, pin
+`signature_geometry_v1`, the normalized selection, origin, encounter, and
+threat alongside the challenge. Older or already committed logs omit the new
+argument and must stay neutral.
+
+- **Echo Seal / `counterpulse` (Warden only).** An actual successful parry
+  opens the same existing window. During it, the follow-up reaches 352 instead
+  of 224 units, but only within the narrow aimed sector:
+  let `a` be the forward dot product and `b` the absolute perpendicular
+  cross product of aim versus target displacement; then `a >= 0, 2*b <= a`.
+  The previous short side coverage is lost. Damage, HP, ordinary light
+  attacks, and the guard gate are unchanged. Trait damage/miss events keep
+  `skill_id="riposte"` and mark `counterpulse` in tags; no extra hit candidate.
+- **Angle Lens / `trap_fan` (Trapper only).** The trap locks its heading when
+  placed, arms after 18 ticks instead of 8 and retains one-entry/one-detonation
+  behavior, normal damage and expiry. Instead of the 80-unit centered disk it
+  has two forward lobes up to 144 units: `a > 0, 2*b >= a, b <= 2*a` under
+  the same dot/cross convention. The gap down the middle is real; an enemy that
+  crosses there no longer triggers the trap. Aim changes later cannot steer it.
+  The first eligible entry is strictly after the armed tick; being already
+  inside when it arms does not count. `mine_geometry(snapshot)` and the
+  fan's place/armed/damage event `mine_zone` describe immutable center, aim,
+  range, arming and expiry for future presentation. The current fixture
+  renderer is **not** a fan preview; a live integration must render the lobes
+  and show slower arming before enabling this rule.
+
+The source test `tests/combat_signatures.gd` compares three real relics with
+equal rolls, stats, budget/rating and capacity. Keeping InputFrames constant
+demonstrates a useful line and a sacrificed line for each signature in both
+boss threat schedules. These are controlled paired combat observations, not a
+win-rate estimate, acceptance claim, or proof of global balance.

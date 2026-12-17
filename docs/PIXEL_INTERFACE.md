@@ -1,0 +1,22 @@
+# The quarry field kit
+
+The single player expedition's desk, route, beacon, duel and pause share one slate-and-amber visual kit. The four indexed miniature landscapes and combat marks are original. No screenshots, fonts, icons, menus or interface textures from other games were imported.
+
+## Design references
+* [Diablo IV: developers' interface feedback](https://news.blizzard.com/en-us/article/23938289/diablo-iv-open-beta-retrospective-transforming-feedback-into-change): keep the action bar grouped. Our live duel groups health and the three available commands at the bottom, away from the simulated danger area.
+* [Path of Exile 2: interface changes](https://pathofexile2.com/community/post/683/comment/1494): common action descriptions and separate device controls. The pause sheet and the dock read identical descriptions, with physical inputs taken from the actual adapter.
+* [Last Epoch: equipment comparison](https://forum.lastepoch.com/t/quality-of-life-dungeon-other-improvements-coming-to-last-epoch-april-17th/75217): compare both eligible rings/slots rather than silently choosing one. At our beacon, each compatible occupied slot explicitly names its signed change in the item's rolled attributes; gear wear uses the actual effective roll, not a fictional combat DPS. A missing item is identified as an empty slot. The action still previews and confirms a real irreversible choice, not a newly invented equipment command.
+
+The keyboard/mouse and gamepad have the same attack, dash and class skill, not two different kits. Cooldown, edge-trigger release, a mine already on the ground, terminal outcome and riposte remain real combat concepts; there is no invented mana. Outcome and pause do not re-seed the encounter. Hub selection, route and scroll remain actionable by keyboard and controller and use shape/text as well as color.
+
+## Evidence
+The tests pixel_hud (three viewport sizes), pixel_folio (actual item axes, slots and torn rolls) and pixel_scroll (800×600: all 19 focus targets in an overflowing list, equip the last one) are called by the Linux and Windows CI entry points. They do not measure graphics FPS or physical-controller usability.
+
+After fresh editor import and with the pixel-quarry arena integrated, generate a repeatable evidence workflow in a temporary private directory:
+```sh
+out="$(mktemp -d)"; ledger="$(mktemp -d)"
+godot --headless --path game --editor --import --quit
+godot --headless --path game --script "$PWD/tests/quarry_ui_capture.gd" -- "$out" "$ledger"
+python3 tools/render-quarry-ui.py "$out"/*.json
+```
+The file names identify the recorded *game* viewport; a separate 20px provenance caption sits beneath it. The capture opens the real host, goes from a new camp to a genuine fight, pauses, resumes, earns the beacon and captures its choices. It collects Godot scene control bounds, visibility, colors, focus, values and original marks plus the authority-driven Arena drawing stream. Pillow rasterizes this reconstruction using its own font and line drawing: it is not a GPU/native screenshot. The temporary ledger is new on every run; beacon offers may differ because the normal launch intentionally uses system entropy.

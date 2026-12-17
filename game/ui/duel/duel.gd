@@ -8,6 +8,7 @@ const Arena := preload("res://ui/duel/duel_arena.gd")
 const DT := 1.0 / C.HZ
 const ACCUM_EPS := 0.0000000001
 
+var hud := preload("res://ui/quarry/combat_hud.gd").new()
 var snapshot := {}
 var last_events: Array = []
 var last_frame := {}
@@ -38,78 +39,22 @@ func _ready() -> void:
 		_pending_start = {}
 		_start_from(initial)
 
-func _label(words: String, size_px: int) -> Label:
-	var l := Label.new()
-	l.text = words
-	l.add_theme_font_size_override("font_size", size_px)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return l
-
-func _button(words: String) -> Button:
-	var b := Button.new()
-	b.text = words
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(110, 38)
-	return b
-
 func _layout() -> void:
-	var back := ColorRect.new()
-	back.color = Color("#132024")
-	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(back)
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var pad := MarginContainer.new()
-	add_child(pad)
-	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["top", "bottom", "left", "right"]:
-		pad.add_theme_constant_override("margin_" + side, 14)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 6)
-	pad.add_child(column)
-	var menu := HBoxContainer.new()
-	menu.add_theme_constant_override("separation", 8)
-	column.add_child(menu)
-	title_label = _label("КАРЬЕР   /   ТРЕНИРОВКА", 20)
-	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu.add_child(title_label)
-	counter_button = _button("1  Страж")
-	trapper_button = _button("2  Ловчий")
-	repeat_button = _button("R  Повторить")
-	menu.add_child(counter_button)
-	menu.add_child(trapper_button)
-	menu.add_child(repeat_button)
+	arena = Arena.new()
+	hud.build(self, arena)
+	player_hp = hud.player_bar
+	player_hp.max_value = 12
+	enemy_hp = hud.enemy_bar
+	state_label = hud.state_text
+	instruction = hud.instruction
+	title_label = hud.title
+	enemy_name = hud.enemy_name
+	counter_button = hud.origin_buttons[0]
+	trapper_button = hud.origin_buttons[1]
+	repeat_button = hud.origin_buttons[2]
 	counter_button.pressed.connect(func(): start("counter", _encounter))
 	trapper_button.pressed.connect(func(): start("trapper", _encounter))
 	repeat_button.pressed.connect(func(): start(snapshot.archetype, _encounter))
-	var vitals := HBoxContainer.new()
-	vitals.add_theme_constant_override("separation", 10)
-	column.add_child(vitals)
-	vitals.add_child(_label("Вы", 15))
-	player_hp = ProgressBar.new()
-	enemy_hp = ProgressBar.new()
-	for bar in [player_hp, enemy_hp]:
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.max_value = 12
-		bar.show_percentage = false
-		bar.custom_minimum_size.y = 12
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = Arena.WARD if bar == player_hp else Arena.THREAT
-		bar.add_theme_stylebox_override("fill", fill)
-	vitals.add_child(player_hp)
-	enemy_name = _label("Часовой", 15)
-	vitals.add_child(enemy_name)
-	vitals.add_child(enemy_hp)
-	state_label = _label("", 20)
-	column.add_child(state_label)
-	arena = Arena.new()
-	arena.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arena.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	arena.clip_contents = true
-	column.add_child(arena)
-	instruction = _label("", 15)
-	instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(instruction)
 
 func start(origin: String, encounter: String = "fixture") -> bool:
 	if not _challenge.is_empty():
@@ -135,7 +80,12 @@ static func _identifier(value: Variant, digits: String, min_length: int, max_len
 ## One host-issued ticket per Duel instance; IDs are not a proof of authorization.
 ## The coordinator must check the ticket and re-run the frames itself.
 func begin_challenge(ticket: Variant) -> bool:
-	if not _challenge.is_empty() or typeof(ticket) != TYPE_DICTIONARY or ticket.size() != CHALLENGE_KEYS.size():
+	if not _challenge.is_empty() or typeof(ticket) != TYPE_DICTIONARY:
+		return false
+	var has_threat: bool = ticket.has("threat")
+	if ticket.size() != CHALLENGE_KEYS.size()+int(has_threat):
+		return false
+	if has_threat and (typeof(ticket.threat) != TYPE_INT or ticket.threat != 1):
 		return false
 	for key: String in CHALLENGE_KEYS:
 		if typeof(ticket.get(key)) != TYPE_STRING:
@@ -145,10 +95,10 @@ func begin_challenge(ticket: Variant) -> bool:
 			return false
 	if not _identifier(ticket.challenge, "0123456789abcdef", 64, 64):
 		return false
-	var initial := C.initial_state(ticket.origin, ticket.encounter)
+	var initial := C.initial_state(ticket.origin, ticket.encounter, ticket.get("threat",0))
 	if initial.is_empty():
 		return false
-	_challenge = ticket.duplicate() # All fields are strings; no caller-owned state references.
+	_challenge = ticket.duplicate() # Only scalar fields; no caller-owned state references.
 	_encounter = _challenge.encounter
 	if arena == null:
 		_pending_start = initial
@@ -176,6 +126,7 @@ func _publish_terminal() -> void:
 		"node": _challenge.node, "challenge": _challenge.challenge, "frames": replay})
 
 func route_event(event: InputEvent) -> void:
+	hud.observe_input(event)
 	var command: String = input.accept_event(event)
 	if not _challenge.is_empty():
 		return # Intent to switch/retry is never a second world-issued battle.
@@ -233,8 +184,7 @@ func advance_seconds(delta: float) -> int:
 	return count
 
 func _sync_view() -> void:
-	arena.snapshot = snapshot
-	arena.queue_redraw()
+	arena.observe_snapshot(snapshot,last_events)
 	player_hp.value = snapshot.hp
 	enemy_hp.value = snapshot.enemy_hp
 	var outward := not _challenge.is_empty()
@@ -249,13 +199,7 @@ func _sync_view() -> void:
 	if boss:
 		enemy_name.text = "Сердце шлюза"
 		title_label.text = "СЕРДЦЕ ШЛЮЗА   /   ФАЗА " + ("II" if snapshot.boss_phase == 1 else "I")
-	instruction.text = "WASD / левый стик: ходьба    Мышь / правый стик: прицел    ЛКМ / A: удар    Пробел / B: рывок\n"
-	if snapshot.archetype == "counter":
-		instruction.text += "Q / X: парируйте в момент удара, затем ударьте в открывшееся окно."
-	else:
-		instruction.text += "E / Y: поставьте мину на пути противника до его подхода." if boss else "E / Y: поставьте мину на пути Часового до его подхода."
-	if not outward:
-		instruction.text += "    Start: повтор    Back: смена"
+	hud.sync(snapshot,outward)
 	if snapshot.outcome != "running":
 		state_label.text = {"victory": "Победа", "death": "Поражение", "draw": "Ничья"}[snapshot.outcome] + ("   /   Конец боя" if outward else "   /   R или Start: повторить")
 		return
@@ -268,7 +212,7 @@ func _sync_view() -> void:
 			var label := "полоса" if zone.shape == "strip" else ("круг" if _encounter != "fixture" else "пунктирная зона")
 			if zone.get("behavior") == "lunge":
 				label = "выпад по стрелке"
-			state_label.text = "ПРЕДУПРЕЖДЕНИЕ   ·   %s   ·   %d тиков" % [label, zone.from_tick - snapshot.tick]
+			state_label.text = "ПРЕДУПРЕЖДЕНИЕ   ·   %s   ·   через %.1f с" % [label, ceilf(float(zone.from_tick - snapshot.tick)*10.0/C.HZ)/10.0]
 		"active":
 			state_label.text = "ВЫПАД   ·   сплошная полоса" if C.hazard(snapshot).get("behavior") == "lunge" else "УДАР   ·   сплошная зона"
 		"relocate":

@@ -21,6 +21,8 @@ for platform in Linux Windows; do
     grep -Fxq 'PACK ITEMS PASS' "$run/$platform.items.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_smoke.gd") 2>&1 | tee "$run/$platform.duel.log"
     grep -Eq '^DUEL PLAYABLE PASS checks=[1-9][0-9]* ' "$run/$platform.duel.log"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/pixel_hud.gd") 2>&1 | tee "$run/$platform.pixel-hud.log"
+    grep -Eq '^PIXEL HUD checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel-hud.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/art_quarry.gd") 2>&1 | tee "$run/$platform.art.log"
     grep -Eq '^quarry checks=[1-9][0-9]* failures=0$' "$run/$platform.art.log"
     for scenario in combat_elite combat_boss world_graph duel_quarry; do
@@ -32,6 +34,13 @@ for platform in Linux Windows; do
     grep -Eq '^BOSS PASS checks=[1-9][0-9]*$' "$run/$platform.combat_boss.log"
     grep -Eq 'World graph: [1-9][0-9]* assertions; .*failures=0$' "$run/$platform.world_graph.log"
     grep -Eq '^DUEL QUARRY PASS checks=[1-9][0-9]*$' "$run/$platform.duel_quarry.log"
+    for scene in pixel_folio pixel_scroll terminal_linger; do
+        mkdir -p "$run/$platform.$scene-ledger"
+        (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/$scene.gd" -- "$run/$platform.$scene-ledger") 2>&1 | tee "$run/$platform.$scene.log"
+    done
+    grep -Eq '^PIXEL FOLIO checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel_folio.log"
+    grep -Eq '^PIXEL SCROLL checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel_scroll.log"
+    grep -Eq '^TERMINAL LINGER PASS checks=[1-9][0-9]*$' "$run/$platform.terminal_linger.log"
     mkdir -p "$run/$platform.host-ledger"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_challenge.gd") 2>&1 | tee "$run/$platform.challenge.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/host_expedition.gd" -- "$run/$platform.host-ledger") 2>&1 | tee "$run/$platform.host.log"

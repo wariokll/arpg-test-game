@@ -4,6 +4,7 @@ const W = preload("res://core/world/expedition_graph.gd")
 const C = preload("res://core/combat/fixture_combat.gd")
 const I = preload("res://core/items/items.gd")
 const M = preload("res://core/meta/expedition.gd")
+const T = preload("res://core/meta/threat_policy.gd")
 const ADAPTER := "sluice_duel_elite_v1"
 # Deliberately not ADAPTER: never invalidate legacy genesis, hashes, or Meta operation IDs.
 const BOSS_RULES := "quarry_boss_v1"
@@ -51,12 +52,29 @@ static func encounter(s: Dictionary) -> String:
 		return "quarry_boss"
 	return "quarry_elite" if role in ["elite","boss"] else "fixture"
 
+static func combat_threat(s: Dictionary) -> int:
+	return s.get("threat",0) if encounter(s) == "quarry_boss" else 0
+
+static func ticket(s: Dictionary) -> Dictionary:
+	if s.get("phase") != "battle":
+		return {}
+	var out := {"run_id":s.graph.run_id,"node":s.node,"challenge":s.challenge,
+		"origin":s.archetype,"encounter":encounter(s)}
+	var tier := combat_threat(s)
+	if tier != 0:
+		out.threat = tier
+	return out
+
 static func _challenge(s: Dictionary) -> String:
-	return digest([ADAPTER,s.graph.version,encounter(s),s.graph.run_id,s.graph.seed,s.archetype,s.path,s.attempt,s.run.payload.loadout])
+	var data := [ADAPTER,s.graph.version,encounter(s),s.graph.run_id,s.graph.seed,s.archetype,s.path,s.attempt,s.run.payload.loadout]
+	# Exact historical hashing for both old command forms under tier 0.
+	if s.get("threat",0) != 0:
+		data.append_array([T.VERSION,s.threat,combat_threat(s)])
+	return digest(data)
 
 static func _combat(s: Dictionary, frames: Array) -> String:
 	if frames.is_empty() or frames.size() > C.MAX_TICK: return ""
-	var state := C.initial_state(s.archetype,encounter(s))
+	var state := C.initial_state(s.archetype,encounter(s),combat_threat(s))
 	for f in frames:
 		var step := C.step(state,f)
 		if not step.ok: return ""
@@ -75,9 +93,22 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 			if cmd.has("boss_rules"):
 				if typeof(cmd.boss_rules) != TYPE_STRING or cmd.boss_rules != BOSS_RULES: return bad("launch_shape")
 				keys.append("boss_rules")
+			var tier := 0
+			if cmd.has("threat_stamp"):
+				var stamp: Variant = cmd.threat_stamp
+				if not stamp is Dictionary or not _shape(stamp,["policy","tier"]) or stamp.policy != T.VERSION \
+						or T.normalize(stamp.tier) != 1 or cmd.get("boss_rules") != BOSS_RULES:
+					return bad("launch_threat_stamp")
+				tier = stamp.tier
+				keys.append("threat_stamp")
 			if not _shape(cmd,keys) or not cmd.run_id is String or not cmd.seed is int or not cmd.archetype is String or cmd.archetype not in ["counter","trapper"] or not cmd.selection is Dictionary or not cmd.insured is String:
 				return bad("launch_shape")
 			if s.phase not in ["hub","finished"]: return bad("run_active")
+			if tier == 1:
+				var access := T.from_verified_state(raw,s,cmd.selection,tier)
+				if not access.ok: return access
+				if not access.allowed: return bad(access.capability.voluntary.reason)
+			s.threat = tier
 			s.graph = W.for_run(cmd.run_id,cmd.seed)
 			if s.graph.is_empty(): return bad("run_identity")
 			s.merge({"phase":"choose","path":[],"node":s.graph.start,"archetype":cmd.archetype,"challenge":"","outcome":"","last_battle":"","attempt":0,"items":[]},true)
@@ -141,6 +172,9 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 							r=_meta(s,raw,key,"evacuate",{},ops)
 							if not r.ok: return r
 							s.contract_wins[s.graph.run_id]=s.graph.contract_id
+							# Derived only here after the real boss and reward operations.
+							if encounter(s)=="quarry_boss" and s.graph.contract_id==T.FIRST_CONTRACT and not s.has("first_quarry_clear"):
+								s.first_quarry_clear={"run_id":s.graph.run_id,"battle_digest":key}
 							s.phase="finished"
 							s.outcome="boss_victory"
 		_: return bad("unknown_command")
@@ -154,4 +188,5 @@ static func view(s: Dictionary) -> Dictionary:
 		"offers":s.items.duplicate(true),"outcome":s.outcome,"last_battle":s.last_battle,
 		"contract_wins":s.contract_wins.duplicate(),"receipts":s.last_receipts.duplicate(true),
 		"owned":s.profile.payload.owned.duplicate(true),"pending":s.run.payload.pending.duplicate(true),
-		"loadout":s.run.payload.loadout.duplicate(true),"wear":s.profile.payload.wear.duplicate(true)}
+		"loadout":s.run.payload.loadout.duplicate(true),"wear":s.profile.payload.wear.duplicate(true),
+		"threat":s.get("threat",0),"ticket":ticket(s)}

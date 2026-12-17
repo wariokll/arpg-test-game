@@ -1,12 +1,14 @@
 extends Control
 ## Passive expedition desk. Caller owns the session and the combat scene.
 signal combat_requested(ticket: Dictionary)
-const STONE := Color("#121c21")
-const PANEL := Color("#203137")
-const INK := Color("#edf3ec")
-const QUIET := Color("#b3c8c6")
-const GOLD := Color("#ffc878")
-const CYAN := Color("#84d8cf")
+const QuarrySkin := preload("res://ui/quarry/skin.gd")
+const Folio := preload("res://ui/quarry/folio.gd")
+const STONE := QuarrySkin.BG
+const PANEL := QuarrySkin.PLATE
+const INK := QuarrySkin.INK
+const QUIET := QuarrySkin.SOFT
+const GOLD := QuarrySkin.AMBER
+const CYAN := QuarrySkin.ICE
 const ROOM := {"landing":"Лагерь", "floodgate":"Затвор", "gallery":"Галерея", "gantry":"Мостки", "beacon":"Маяк", "gate":"Ворота", "spillway":"Водосброс", "breach":"Разлом", "lift":"Подъёмник"}
 const RISK := {"rush":"Натиск", "shield":"Щитоносец", "crossfire":"Перекрёстный огонь", "ward_and_runner":"Сигнальщик", "paired_guard":"Парный дозор", "warden":"Страж разлома", "sweep":"Удар волны", "none":"Без боя"}
 const OUTCOME := {"evacuated":"Эвакуация завершена", "dead":"Поход прерван", "boss_victory":"Разлом закрыт"}
@@ -31,6 +33,7 @@ var _gear_open := false
 var _gear_slot := ""
 var _prepared_gear := {}
 var _insured := ""
+var _selected_threat := 0
 var _epoch := 0
 var _memory := {}
 var _buttons := {}
@@ -40,13 +43,6 @@ var _list: VBoxContainer
 var _scroll: ScrollContainer
 var _alert: Label
 var _notice := ""
-
-class SurveyMark extends Control:
-	# An etched quarry cross-section, not a texture or an interactive control.
-	func _draw() -> void:
-		for i in 3:
-			var y := 4.0 + 5.0*i
-			draw_polyline(PackedVector2Array([Vector2(1,y),Vector2(9,y),Vector2(16,y+4),Vector2(23,y+4),Vector2(30,y)]), Color("#84d8cf"),1.5,true)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -59,9 +55,9 @@ func _ready() -> void:
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left","right","bottom","top"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
+		margin.add_theme_constant_override("margin_" + side, 16)
 	_layout = VBoxContainer.new()
-	_layout.add_theme_constant_override("separation", 9)
+	_layout.add_theme_constant_override("separation", 6)
 	margin.add_child(_layout)
 	refresh()
 
@@ -92,18 +88,6 @@ func _state() -> Dictionary:
 	var s: Variant = _session.call("view")
 	return s if s is Dictionary and s.get("ok",false) else {}
 
-func _style(fill: Color, line: Color, weight := 1) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = line
-	box.set_border_width_all(weight)
-	box.set_corner_radius_all(5)
-	box.content_margin_left = 14
-	box.content_margin_right = 14
-	box.content_margin_top = 7
-	box.content_margin_bottom = 7
-	return box
-
 func _label(parent: Container, value: String, size: int, color: Color) -> Label:
 	var l := Label.new()
 	l.text = value
@@ -121,15 +105,12 @@ func _action(id: String, title: String, fn: Callable, accent := false) -> Button
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.custom_minimum_size.y = 46
-	b.add_theme_font_size_override("font_size",17)
-	b.add_theme_color_override("font_color",GOLD if accent else INK)
-	b.add_theme_color_override("font_focus_color",GOLD if accent else INK)
-	b.add_theme_stylebox_override("normal",_style(PANEL, Color("#63796f") if accent else Color("#44595b")))
-	b.add_theme_stylebox_override("hover",_style(Color("#2e4345"),CYAN))
-	b.add_theme_stylebox_override("pressed",_style(Color("#354d4d"),GOLD))
-	var ring := _style(Color.TRANSPARENT,CYAN,3)
-	ring.draw_center = false
-	b.add_theme_stylebox_override("focus",ring)
+	QuarrySkin.button(b,accent)
+	var symbol:=Folio.action_icon(id)
+	if not symbol.is_empty():
+		b.icon=QuarrySkin.icon(symbol)
+		b.add_theme_constant_override("icon_max_width",24)
+		b.add_theme_constant_override("h_separation",10)
 	b.set_meta("hub_id",id)
 	_list.add_child(b)
 	_buttons[id] = b
@@ -168,10 +149,7 @@ func refresh(prefer := "") -> void:
 	var mast := HBoxContainer.new()
 	mast.add_theme_constant_override("separation",12)
 	_layout.add_child(mast)
-	var mark := SurveyMark.new()
-	mark.custom_minimum_size = Vector2(32,21)
-	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mast.add_child(mark)
+	mast.add_child(QuarrySkin.glyph("camp",24))
 	var imprint := _label(mast,"КАРЬЕР РАЗЛОМОВ    /    ЭКСПЕДИЦИЯ",14,CYAN)
 	imprint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	imprint.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -179,20 +157,26 @@ func refresh(prefer := "") -> void:
 	_label(mast,badge,13,GOLD).autowrap_mode = TextServer.AUTOWRAP_OFF
 	var heading: String = {"hub":"Лагерь экспедиции","gear":"Подготовка к походу","choose":"Выбор пути","battle":"Боевой рубеж","offer":"Находка у маяка","finished":OUTCOME.get(s.get("outcome",""),"Итог похода")}.get(p,"Связь с лагерем")
 	if not _confirm.is_empty(): heading = "Подтверждение"
-	_label(_layout, heading,34,INK).autowrap_mode = TextServer.AUTOWRAP_OFF
+	_label(_layout, heading,30,INK).autowrap_mode = TextServer.AUTOWRAP_OFF
 	var rule := ColorRect.new()
 	rule.custom_minimum_size.y = 2
-	rule.color = Color("#52716b")
+	rule.color = QuarrySkin.EDGE
 	_layout.add_child(rule)
+	var spread:=HBoxContainer.new()
+	spread.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	spread.add_theme_constant_override("separation",16)
+	_layout.add_child(spread)
+	spread.add_child(Folio.banner(p,not _confirm.is_empty()))
 	_scroll = ScrollContainer.new()
 	_scroll.follow_focus = true
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_layout.add_child(_scroll)
+	_scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	spread.add_child(_scroll)
 	_list = VBoxContainer.new()
-	_list.size.x = maxf(1.0,size.x-64)
+	_list.size.x = maxf(1.0,size.x-204)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation",7)
+	_list.add_theme_constant_override("separation",5)
 	_scroll.add_child(_list)
 	if not _confirm.is_empty():
 		_label(_list, str(_confirm.text),20,INK)
@@ -207,12 +191,15 @@ func refresh(prefer := "") -> void:
 					_action("origin_"+k,("%s   %s  /  %s" % ["●" if _selected == k else "○",ORIGIN[k],desc]),_choose_origin.bind(k),_selected==k)
 				if _catalog != null and not s.owned.is_empty():
 					_action("gear","Снаряжение  ·  " + (_gear_summary() if not _prepared_gear.is_empty() else "выбрать трофеи"),_open_gear)
+				_show_threat()
 				if not _prepared_gear.is_empty():
-					_action("launch_geared","Начать с комплектом  ·  " + str(ORIGIN[_selected]),_launch,true)
-				_action("launch","Выйти налегке  ·  " + str(ORIGIN[_selected]),_launch.bind(true),true)
+					_action("launch_geared","Начать с комплектом  ·  угроза %d  ·  %s" % [_selected_threat,ORIGIN[_selected]],_launch,true)
+				_action("launch","Выйти налегке  ·  угроза 0  ·  " + str(ORIGIN[_selected]),_launch.bind(true),true)
 			"gear":
 				_gear_view(s.owned)
 			"choose":
+				if s.get("threat",0) == 1:
+					_label(_list,"Угроза 1: Страж разлома меняет порядок атак. Остальной маршрут без усиления.",17,GOLD)
 				_label(_list,"Сейчас: %s. Указатели описывают следующий зал." % ROOM.get(s.node,s.node),18,QUIET)
 				for n in s.choices:
 					var title := "%s    /    %s" % [ROOM.get(n.id,n.id),RISK.get(n.pressure,n.pressure)]
@@ -228,9 +215,12 @@ func refresh(prefer := "") -> void:
 					resume.text = "Арена открыта"
 					resume.disabled = true
 			"offer":
-				_label(_list,"Закрепи одну находку. Маяк сохранит её даже при гибели.",19,QUIET)
+				_label(_list,"Выбери один трофей: он сохранится даже при гибели. Второй останется в карьере.",19,QUIET)
 				for item in s.offers:
-					_action("item_"+str(item.instance_id),str(ITEM.get(item.base_id,item.base_id)),_secure.bind(item.duplicate(true)))
+					var row: String=str(ITEM.get(item.base_id,item.base_id))
+					var tip:=Folio.trait_line(item,_bases.get(item.base_id,{}))+"\n"+_offer_compare(item,s)
+					var choice:=_action("item_"+str(item.instance_id),row+"\n"+tip,_secure.bind(item.duplicate(true)))
+					choice.tooltip_text=row+"\n"+tip
 			"finished":
 				var descriptions := {"evacuated":"Подъёмник вывез находки. Контракт на разлом не закрыт.","dead":"Эвакуации не было. Закреплённые находки остались в лагере.","boss_victory":"Страж побеждён, контракт закрыт."}
 				_label(_list, descriptions.get(s.outcome,"Поход завершён."),21,INK)
@@ -267,9 +257,56 @@ func _reset_gear() -> void:
 	_gear_slot = ""
 	_prepared_gear.clear()
 	_insured = ""
+	_selected_threat = 0
+
+func _threat_preview() -> Dictionary:
+	if not is_instance_valid(_session) or not _session.has_method("threat_preview"): return {}
+	var preview: Dictionary = _session.call("threat_preview",_prepared_gear.duplicate())
+	return preview if preview.get("ok",false) else {}
+
+func _show_threat() -> void:
+	var preview := _threat_preview()
+	if not preview.is_empty() and preview.allowed:
+		_action("threat_toggle","Угроза %d  ·  переключить на %d" % [_selected_threat,1-_selected_threat],_toggle_threat,_selected_threat==1)
+		_label(_list,"Угроза 1 добровольна: Страж начинает с дорожки Жнеца и возвращается к ней после наскока. Здоровье и урон не повышаются.",16,QUIET)
+		return
+	_selected_threat = 0
+	var reason: String = preview.get("capability",{}).get("voluntary",{}).get("reason","")
+	var locked := "Угроза 1 недоступна для выбранного комплекта."
+	if reason == "first_contract_not_cleared":
+		locked = "Угроза 1 закрыта: победи Стража и закрой первый разлом."
+	elif reason == "equipped_rating_too_low":
+		locked = "Угроза 1 закрыта: рейтинг выбранного снаряжения %d, нужно не менее %d." % [preview.gear.rating,preview.capability.voluntary.min_rating]
+	var label := _label(_list,"Угроза 0 — базовая. " + locked,16,QUIET)
+	label.name = "ThreatAvailability"
+
+func _toggle_threat() -> void:
+	if not _threat_preview().get("allowed",false):
+		return
+	_selected_threat = 1-_selected_threat
+	refresh("threat_toggle")
 
 func _item_name(item: Dictionary) -> String:
 	return str(ITEM.get(item.base_id,item.base_id))
+
+# Compare against the authenticated deployed kit, never arbitrary stash contents.
+# Relics can occupy either slot; neither comparison is silently substituted.
+func _offer_compare(item: Dictionary, s: Dictionary) -> String:
+	var desired: String=_bases.get(item.get("base_id",""),{}).get("slot","")
+	if desired.is_empty(): return "Свойства недоступны"
+	var eq: Dictionary=s.get("loadout",{}).get("equipped",{})
+	var slots: Array=Catalog.RELIC_SLOTS if desired=="relic" else [desired]
+	var rows:=PackedStringArray()
+	var had_item:=false
+	for slot in slots:
+		var current: Variant=eq.get(slot)
+		if current is Dictionary and not current.is_empty():
+			had_item=true
+			var rolls: Variant=s.get("loadout",{}).get("effective_rolls",{}).get(current.instance_id)
+			rows.append(Folio.compare(item,Folio.effective_item(current,rolls),str(SLOT[slot])))
+	if not had_item:
+		rows.append(Folio.compare(item,{},("Реликвия" if desired=="relic" else str(SLOT.get(desired,desired)))))
+	return "\n".join(rows)
 
 func _gear_summary() -> String:
 	var res := _preview_gear(_snapshot, _prepared_gear, _insured)
@@ -347,7 +384,7 @@ func _gear_view(owned: Dictionary) -> void:
 	_label(_list,_gear_summary(),17,CYAN)
 	if _gear_slot.is_empty():
 		_action("gear_back","Назад в лагерь  ·  сохранить выбор до старта",_leave_gear)
-		_label(_list,"Две разные сигнатуры: +1 ед. настройки, если обе взяты. Страхуется один взятый предмет от износа.",16,QUIET)
+		_label(_list,"За две разные сигнатуры: +1 к настройке. При гибели незакреплённая добыча пропадает; одно свойство незастрахованного предмета может ослабнуть на 1. Страхуется один взятый предмет.",16,QUIET)
 		for slot in Catalog.MAIN_SLOTS + Catalog.RELIC_SLOTS:
 			var id: String = _prepared_gear.get(slot,"")
 			if id.is_empty() and _compatible(owned,slot).is_empty(): continue
@@ -364,6 +401,13 @@ func _gear_view(owned: Dictionary) -> void:
 		var title := _item_name(owned[current]) if owned.has(current) else "Предмет недоступен"
 		_label(_list,title,21,INK)
 		if owned.has(current):
+			# Browsing alternatives is read-only. Occupied slots still require explicit removal.
+			for alt in _compatible(owned,_gear_slot):
+				if alt.instance_id!=current:
+					var a:=Folio.effective_item(alt,null,_snapshot.get("wear",{}).get(alt.instance_id,{}))
+					var c:=Folio.effective_item(owned[current],null,_snapshot.get("wear",{}).get(current,{}))
+					_label(_list,_item_name(alt)+"   /   "+Folio.compare(a,c,str(SLOT[_gear_slot])),14,QUIET)
+
 			var insurance := ("Убрать страховку" if _insured == current else ("Застраховать" if _insured.is_empty() else "Перенести страховку на этот предмет"))
 			_action("insurance",insurance,_toggle_insurance.bind(current))
 		_action("unequip","Освободить слот",_set_gear.bind(_gear_slot,""))
@@ -400,7 +444,11 @@ func _launch(light := false) -> Dictionary:
 	var entropy := Crypto.new().generate_random_bytes(16)
 	if entropy.size() != 16: return {"ok":false,"error":"entropy"}
 	var run_id := "quarry-" + entropy.hex_encode()
-	return _send({"kind":"launch","run_id":run_id,"seed":int(entropy.decode_u32(0) & 0x7fffffff),"archetype":_selected,"selection":gear,"insured":insurance})
+	var command := {"kind":"launch","run_id":run_id,"seed":int(entropy.decode_u32(0) & 0x7fffffff),"archetype":_selected,"selection":gear,"insured":insurance}
+	# Light is explicitly labelled tier 0 even after selecting tier 1 for gear.
+	if not light and _selected_threat == 1:
+		command.threat = 1
+	return _send(command)
 
 func _enter(n: Dictionary) -> void:
 	var cmd := {"kind":"enter","run_id":_snapshot.run_id,"from":_snapshot.node,"to":n.id}
@@ -442,7 +490,9 @@ func request_combat() -> void:
 	if _stamp(_state()) != _stamp(_snapshot):
 		refresh()
 		return
-	_requested = {"run_id":_snapshot.run_id,"node":_snapshot.node,"challenge":_snapshot.challenge,"origin":_snapshot.archetype,"encounter":_snapshot.encounter}
+	var certified: Dictionary = _snapshot.get("ticket",{})
+	if certified.is_empty(): return
+	_requested = certified.duplicate(true)
 	var ticket := _requested.duplicate(true)
 	refresh()
 	combat_requested.emit(ticket)

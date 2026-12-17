@@ -3,6 +3,7 @@ extends RefCounted
 ## existing Meta checkpoint store is a verified projection, never a second truth.
 const A = preload("res://core/expedition/authority.gd")
 const M = preload("res://core/meta/expedition.gd")
+const T = preload("res://core/meta/threat_policy.gd")
 const Store = preload("res://core/meta/checkpoint_store.gd")
 const Catalog = preload("res://core/items/item_catalog.gd")
 const FORMAT := "expedition_journal_v2"
@@ -35,9 +36,19 @@ func open_session(dir: String, item_catalog: Dictionary, profile_id: String, sta
 func view() -> Dictionary:
 	return _bad("not_open") if _state.is_empty() else A.view(_state)
 
+func threat_preview(selection: Dictionary) -> Dictionary:
+	if _state.is_empty(): return _bad("not_open")
+	return T.from_verified_state(_raw,_state,selection,1)
+
+func challenge_ticket() -> Dictionary:
+	return {} if _state.is_empty() else A.ticket(_state)
+
 func dispatch(command: Dictionary) -> Dictionary:
 	if _state.is_empty(): return _bad("not_open")
 	if command.has("boss_rules"): return _bad("unexpected_boss_rules")
+	if command.has("threat_stamp"): return _bad("unexpected_threat_stamp")
+	if command.has("threat") and (command.get("kind") != "launch" or T.normalize(command.threat) < 0):
+		return _bad("invalid_requested_threat")
 	# Reject oversized frames before hashing or writing; snapshots are never inputs.
 	if command.get("kind")=="battle" and (not command.get("frames") is Array or command.frames.size()>3600):
 		return _bad("invalid_replay_size")
@@ -182,12 +193,20 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 		return res
 	_state=s
 	if opening: return view()
-	var key:=A.digest(cmd)
-	# Prioritize an exact legacy retry before stamping fresh live launches.
-	# Immutable historical saved commands never enter this path.
-	if live_dispatch and cmd.get("kind")=="launch" and not by_command.has(key):
-		cmd["boss_rules"] = A.BOSS_RULES
+	# Tier 0 (explicit or omitted) retains the exact legacy normalized command.
+	# Tier 1 exists only as a server stamp and is checked in Authority against
+	# replayed state. An exact retry is accepted before re-evaluation.
+	var key := A.digest(cmd)
+	if live_dispatch and cmd.get("kind") == "launch":
+		var tier: int = cmd.get("threat",0)
+		cmd.erase("threat")
 		key = A.digest(cmd)
+		if tier == 1 or not by_command.has(key):
+			cmd["boss_rules"] = A.BOSS_RULES
+			if tier == 1:
+				cmd["threat_stamp"] = {"policy":T.VERSION,"tier":1}
+			key = A.digest(cmd)
+
 	if by_command.has(key):
 		if not _typed_equal(by_command[key],cmd): return _bad("command_digest_conflict")
 		res=view()

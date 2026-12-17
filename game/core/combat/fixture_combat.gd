@@ -5,6 +5,7 @@ extends RefCounted
 const Elite := preload("res://core/combat/quarry_elite.gd")
 static var _elite_patterns := Elite.patterns()
 const Boss := preload("res://core/combat/quarry_boss.gd")
+const Signatures := preload("res://core/combat/signature_rules.gd")
 static var _boss_patterns := Boss.patterns()
 
 const HZ := 60
@@ -36,7 +37,7 @@ const FIXTURE_PATTERN := {
 	"skill": "sentinel_slam", "damage": 6, "tags": ["area"],
 }
 
-static func initial_state(archetype: String, encounter: String = "fixture", threat: Variant = 0) -> Dictionary:
+static func initial_state(archetype: String, encounter: String = "fixture", threat: Variant = 0, equipped_rule_ids: Variant = []) -> Dictionary:
 	if archetype not in ["counter", "trapper"] or encounter not in ["fixture", "quarry_elite", "quarry_boss"]:
 		return {}
 	var tier := Boss.resolve_threat(threat)
@@ -46,7 +47,15 @@ static func initial_state(archetype: String, encounter: String = "fixture", thre
 		return {}
 	if encounter == "quarry_boss" and _boss_patterns.size() != Boss.SCHEDULES.size():
 		return {}
+	var normalized := Signatures.normalize(archetype,equipped_rule_ids)
+	if not normalized.ok:
+		return {}
 	var result := _base_state(archetype)
+	if normalized.active != "":
+		result.active_signature = normalized.active
+	if normalized.active == Signatures.TRAP:
+		result.mine_aim_x = 1
+		result.mine_aim_y = 0
 	if encounter != "fixture":
 		result.encounter = encounter
 		result.pattern = 0
@@ -139,7 +148,20 @@ static func _valid_snapshot(s: Dictionary) -> bool:
 				return false
 		elif s.pattern >= _elite_patterns.size():
 			return false
-	if s.size() != expected.size() + (7 if boss else (3 if advanced else 0)):
+	var signature_fields := 0
+	if s.has("active_signature"):
+		var expected_rule := Signatures.COUNTER if s.archetype == "counter" else Signatures.TRAP
+		if typeof(s.active_signature) != TYPE_STRING or s.active_signature != expected_rule:
+			return false
+		signature_fields = 1
+		if expected_rule == Signatures.TRAP:
+			for k in ["mine_aim_x", "mine_aim_y"]:
+				if typeof(s.get(k)) != TYPE_INT or s[k] not in [-1,0,1]:
+					return false
+			if s.mine_aim_x == 0 and s.mine_aim_y == 0:
+				return false
+			signature_fields = 3
+	if s.size() != expected.size() + (7 if boss else (3 if advanced else 0)) + signature_fields:
 		return false
 	for k: String in expected:
 		if typeof(s.get(k)) != typeof(expected[k]):
@@ -214,7 +236,13 @@ static func _input(s: Dictionary, f: Dictionary, e: Array) -> void:
 		s.mine_y = clampi(s.y + offset.y, -LIMIT, LIMIT)
 		s.mine_placed = t
 		s.mine_ready = t + 24
-		_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap"])
+		if s.get("active_signature") == Signatures.TRAP:
+			s.mine_aim_x = f.aim_x
+			s.mine_aim_y = f.aim_y
+			_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap", Signatures.TRAP])
+			e.back()["mine_zone"] = mine_geometry(s)
+		else:
+			_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap"])
 
 static func _pattern(s: Dictionary) -> Dictionary:
 	match s.get("encounter"):
@@ -316,29 +344,64 @@ static func _enemy_damage(s: Dictionary, e: Array, source: int, skill: String, n
 	s.enemy_hp -= dealt
 	_emit(e, s.tick, source, ENEMY, "damage", skill, "hp_loss", dealt, tags)
 
+static func _mine_arm(s: Dictionary) -> int:
+	return Signatures.FAN_ARM_TICKS if s.get("active_signature") == Signatures.TRAP else MINE_ARM
+
+## Exact data for a presentation adapter; no extra events in neutral replays.
+static func mine_geometry(s: Dictionary) -> Dictionary:
+	if s.mine_placed < 0:
+		return {}
+	var fan: bool = s.get("active_signature") == Signatures.TRAP
+	var geometry := {"shape": "fan" if fan else "disk", "x": s.mine_x, "y": s.mine_y,
+		"radius": Signatures.FAN_RANGE if fan else MINE_RADIUS,
+		"armed_tick": s.mine_placed + _mine_arm(s), "expires_tick": s.mine_placed + 130}
+	if fan:
+		geometry.heading_x = s.mine_aim_x
+		geometry.heading_y = s.mine_aim_y
+	return geometry
+
+static func _mine_contains(s: Dictionary, x: int, y: int) -> bool:
+	if s.get("active_signature") == Signatures.TRAP:
+		return Signatures.fan_contains(x-s.mine_x, y-s.mine_y, s.mine_aim_x, s.mine_aim_y)
+	return _inside(x, y, s.mine_x, s.mine_y, MINE_RADIUS)
+
 static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: int) -> void:
 	var t: int = s.tick
 	if f.action_bits == LIGHT and t >= s.light_ready and t >= s.dash_until:
 		s.light_ready = t + 16
-		var forward: int = (s.enemy_x - s.x) * f.aim_x + (s.enemy_y - s.y) * f.aim_y
-		if _inside(s.x, s.y, s.enemy_x, s.enemy_y, MELEE_REACH) and forward >= 0:
-			if t < s.riposte_until:
+		var dx: int = s.enemy_x - s.x
+		var dy: int = s.enemy_y - s.y
+		var followup: bool = t < s.riposte_until
+		var pulse: bool = followup and s.get("active_signature") == Signatures.COUNTER
+		var forward: int = dx * f.aim_x + dy * f.aim_y
+		var hit: bool = (forward >= 0 and _inside(s.x, s.y, s.enemy_x, s.enemy_y, MELEE_REACH)) if not pulse else Signatures.pulse_contains(dx, dy, f.aim_x, f.aim_y)
+		if hit:
+			if followup:
 				s.riposte_until = 0
-				_enemy_damage(s, e, PLAYER, "riposte", 6, ["counter", "melee"])
+				_enemy_damage(s, e, PLAYER, "riposte", 6, ["counter", "melee", Signatures.COUNTER] if pulse else ["counter", "melee"])
 			else:
 				_enemy_damage(s, e, PLAYER, "light", 1, ["melee"])
+		elif pulse:
+			_emit(e, t, PLAYER, ENEMY, "miss", "riposte", "miss", 0, ["counter", Signatures.COUNTER])
 		else:
 			_emit(e, t, PLAYER, ENEMY, "miss", "light", "miss", 0, ["melee"])
-	if s.mine_placed != -1 and t == s.mine_placed + MINE_ARM:
-		_emit(e, t, MINE, MINE, "armed", "mine", "armed", 0, ["trap"])
+	if s.mine_placed != -1 and t == s.mine_placed + _mine_arm(s):
+		var fan: bool = s.get("active_signature") == Signatures.TRAP
+		_emit(e, t, MINE, MINE, "armed", "mine", "armed", 0, ["trap", Signatures.TRAP] if fan else ["trap"])
+		if fan:
+			e.back()["mine_zone"] = mine_geometry(s)
 	if s.mine_placed != -1 and t >= s.mine_placed + 130:
 		s.mine_placed = -1
 		_emit(e, t, MINE, MINE, "expire", "mine", "expire", 0, ["trap"])
-	if s.enemy_hp > 0 and s.mine_placed != -1 and t > s.mine_placed + MINE_ARM:
-		var entered := not _inside(old_ex, old_ey, s.mine_x, s.mine_y, MINE_RADIUS) and _inside(s.enemy_x, s.enemy_y, s.mine_x, s.mine_y, MINE_RADIUS)
+	if s.enemy_hp > 0 and s.mine_placed != -1 and t > s.mine_placed + _mine_arm(s):
+		var entered := not _mine_contains(s, old_ex, old_ey) and _mine_contains(s, s.enemy_x, s.enemy_y)
 		if entered:
+			var fan: bool = s.get("active_signature") == Signatures.TRAP
+			var mine_zone := mine_geometry(s) if fan else {}
 			s.mine_placed = -1
-			_enemy_damage(s, e, MINE, "mine", 6, ["trap", "prearmed"])
+			_enemy_damage(s, e, MINE, "mine", 6, ["trap", "prearmed", Signatures.TRAP] if fan else ["trap", "prearmed"])
+			if fan:
+				e.back()["mine_zone"] = mine_zone
 	if s.enemy_hp > 0 and s.phase == "active" and not s.strike_spent and contains(hazard(s), s.x, s.y):
 		var p := _pattern(s)
 		s.strike_spent = true
@@ -355,8 +418,8 @@ static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: i
 			s.hp -= dealt
 			_emit(e, t, ENEMY, PLAYER, "damage", p.skill, "hp_loss", dealt, p.tags.duplicate())
 
-static func replay(archetype: String, frames: Array, encounter: String = "fixture", threat: Variant = 0) -> Dictionary:
-	var s := initial_state(archetype, encounter, threat)
+static func replay(archetype: String, frames: Array, encounter: String = "fixture", threat: Variant = 0, equipped_rule_ids: Variant = []) -> Dictionary:
+	var s := initial_state(archetype, encounter, threat, equipped_rule_ids)
 	var trace: Array = []
 	if s.is_empty() or frames.size() > MAX_TICK:
 		return {"ok": false, "state": s, "trace": trace, "error": "invalid_replay"}

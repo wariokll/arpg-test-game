@@ -61,7 +61,11 @@ func _check_zone(duel: Control, s: Dictionary, v: Dictionary) -> void:
 	var art: Array = duel.arena.art_commands()
 	var found := art.any(func(op): return op == fills[0])
 	var key := "guardian" if s.archetype == "counter" else "trapper"
-	var has_actor := art.any(func(op): return op.get("type")=="sprite" and op.get("key") in [key,key+"_attack"])
+	var has_actor := false
+	for op in art:
+		if op.get("type") == "sprite" and (op.key == key or op.key.begins_with(key + "_")):
+			has_actor = true
+			break
 	check(found and has_actor and duel.arena.art_enabled, "actual Quarry fill and native pixel actor used")
 	var points: Array = []
 	if bound.shape == "disk":

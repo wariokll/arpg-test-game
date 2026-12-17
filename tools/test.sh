@@ -16,6 +16,9 @@ grep -Fxq 'BOOTSTRAP PASS' "$run/test.log"
 "$godot" --headless --path "$root/game" --script "$root/tests/combat_duel.gd" 2>&1 | tee "$run/combat.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/combat.log"; then exit 1; fi
 grep -Eq '^COMBAT PASS checks=[1-9][0-9]* ' "$run/combat.log"
+"$godot" --headless --path "$root/game" --script "$root/tests/combat_signatures.gd" 2>&1 | tee "$run/combat-signatures.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/combat-signatures.log"; then exit 1; fi
+grep -Eq '^COMBAT SIGNATURES PASS checks=[1-9][0-9]*$' "$run/combat-signatures.log"
 GODOT_BIN="$godot" bash "$root/tests/items_check.sh"
 bash "$root/tools/verify-data.sh"
 GODOT_BIN="$godot" bash "$root/tools/validator/test.sh"
@@ -26,7 +29,12 @@ grep -Fxq 'PACK ITEMS PASS' "$run/pack-items.log"
 "$godot" --headless --path "$root/game" --script "$root/tests/duel_playable_smoke.gd" 2>&1 | tee "$run/duel.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/duel.log"; then exit 1; fi
 grep -Eq '^DUEL PLAYABLE PASS checks=[1-9][0-9]* ' "$run/duel.log"
+"$godot" --headless --path "$root/game" --script "$root/tests/pixel_hud.gd" 2>&1 | tee "$run/pixel-hud.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/pixel-hud.log"; then exit 1; fi
+grep -Eq '^PIXEL HUD checks=[1-9][0-9]* failures=0$' "$run/pixel-hud.log"
 GODOT_BIN="$godot" bash "$root/tests/meta_check.sh"
+GODOT_BIN="$godot" bash "$root/tests/meta_threat_check.sh"
+THREAT_TEST_ALREADY_IMPORTED=1 GODOT_BIN="$godot" bash "$root/tests/live_threat_check.sh"
 "$godot" --headless --path "$root/game" --script "$root/tests/art_quarry.gd"
 GODOT_BIN="$godot" bash "$root/tests/meta_store_check.sh"
 
@@ -55,3 +63,14 @@ mkdir -p "$run/hub-gear-ledger"
 "$godot" --headless --path "$root/game" --script "$root/tests/hub_gear.gd" -- "$run/hub-gear-ledger" 2>&1 | tee "$run/hub-gear.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/hub-gear.log"; then exit 1; fi
 grep -Eq '^HUB GEAR: [1-9][0-9]* checks; 0 failed$' "$run/hub-gear.log"
+
+for scene in pixel_folio pixel_scroll; do
+    mkdir -p "$run/$scene-ledger"
+    "$godot" --headless --path "$root/game" --script "$root/tests/$scene.gd" -- "$run/$scene-ledger" 2>&1 | tee "$run/$scene.log"
+    if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/$scene.log"; then exit 1; fi
+    grep -Eq '^PIXEL (FOLIO|SCROLL) checks=[1-9][0-9]* failures=0$' "$run/$scene.log"
+done
+
+"$godot" --headless --path "$root/game" --script "$root/tests/terminal_linger.gd" 2>&1 | tee "$run/terminal-linger.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/terminal-linger.log"; then exit 1; fi
+grep -Eq '^TERMINAL LINGER PASS checks=[1-9][0-9]*$' "$run/terminal-linger.log"

@@ -3,6 +3,7 @@ extends SceneTree
 const C := preload("res://core/combat/fixture_combat.gd")
 const F := preload("res://art/quarry/footprint.gd")
 const A := preload("res://ui/duel/duel_arena.gd")
+const Animator := preload("res://art/pixel_quarry/animator.gd")
 const Duel := preload("res://ui/duel/duel.tscn")
 var checks := 0
 var failures := 0
@@ -55,12 +56,18 @@ func _test() -> void:
 						check(arena.pixel_texture(op.key).get_width()>0, "imported sprite in execution target")
 						sprites[op.key] = op
 				var actor_key := "guardian" if hero=="counter" else "trapper"
-				var actor: Dictionary = sprites.get(actor_key,{})
+				var actor := {}
+				for k: String in sprites:
+					if k==actor_key or k.begins_with(actor_key+"_"):
+						actor=sprites[k]
 				check(not actor.is_empty(),"player is a native pixel asset")
 				if actor.is_empty():
 					continue
 				var player: Vector2 = arena.screen_point(Vector2(s.x,s.y))
-				var enemy_sprite: Dictionary = sprites.get("sentinel_attack" if s.phase=="active" else "sentinel",{})
+				var enemy_sprite := {}
+				for k: String in sprites:
+					if k=="sentinel" or k.begins_with("sentinel_"):
+						enemy_sprite=sprites[k]
 				check(not enemy_sprite.is_empty(),"sentinel is a native pixel asset")
 				if enemy_sprite.is_empty():
 					continue
@@ -130,6 +137,7 @@ func _test() -> void:
 		check(wall[0]==arena.screen_point(Vector2(-C.LIMIT,-C.LIMIT)) and wall[3]==arena.screen_point(Vector2(-C.LIMIT,C.LIMIT)),
 			"visible wall matches reducer clamp exactly")
 		_boss_test(d,arena,dims)
+		_animation_test(d,arena,dims)
 	if failures == 0:
 		print("DUEL QUARRY PASS checks=%d" % checks)
 	quit(1 if failures else 0)
@@ -137,7 +145,8 @@ func _test() -> void:
 func _boss_test(d: Control, arena: Control, dims: Vector2i) -> void:
 	check(d.start("counter","quarry_boss"),"load real Quarry boss")
 	for base in ["guardian","trapper","sentinel","elite","heart_phase1","heart_phase2"]:
-		for key in [base,base+"_attack"]:
+		var poses := [base, base + "_attack", base + "_idle_b", base + "_walk_a", base + "_walk_b", base + "_walk_c"]
+		for key in poses:
 			var tex: Texture2D = arena.pixel_texture(key)
 			var dim := 72 if base.begins_with("heart") else 48
 			check(tex!=null and tex.get_size()==Vector2(dim,dim),"pack contains native pose "+key)
@@ -170,6 +179,7 @@ func _boss_test(d: Control, arena: Control, dims: Vector2i) -> void:
 		if not r.ok:
 			break
 		d.snapshot=r.state
+		d.last_events=r.events
 		d._sync_view()
 		s=d.snapshot
 		z=C.hazard(s)
@@ -182,10 +192,10 @@ func _boss_test(d: Control, arena: Control, dims: Vector2i) -> void:
 		if not first and shape!="lunge":
 			continue
 		var ops: Array=arena.art_commands()
-		var expected := "heart_phase%d%s"%[s.boss_phase+1,"_attack" if s.phase=="active" and s.enemy_hp>0 else ""]
+		var expected := "heart_phase%d"%[s.boss_phase+1]
 		var boss := {}
 		for op: Dictionary in ops:
-			if op.get("key")==expected:
+			if op.get("key","").begins_with(expected):
 				boss=op
 		check(not boss.is_empty(),"correct phase and action texture")
 		if boss.is_empty():
@@ -217,6 +227,83 @@ func _boss_test(d: Control, arena: Control, dims: Vector2i) -> void:
 					write_proof(d,dims,ops,arg.trim_prefix("--proof-dir="),"boss-phase%d-%s"%[s.boss_phase+1,shape])
 	check(d.snapshot.outcome=="victory" and attacks.has("disk") and attacks.has("strip") and attacks.has("lunge")
 		and lunge_x.size()>1,"real boss exercises both phases, three footprints and movement")
+
+func _animation_test(d: Control, arena: Control, dims: Vector2i) -> void:
+	var proof_dir := ""
+	if dims.x==800:
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--proof-dir="):
+				proof_dir=arg.trim_prefix("--proof-dir=")
+	d.start("counter")
+	var stride := {}
+	_key(d,KEY_D,true)
+	for i in 22:
+		d.advance_seconds(1.0/60.0)
+		var pose: String = arena.animator.frame(d.snapshot,false)
+		if pose.begins_with("walk"):
+			stride[pose]=true
+		check(arena.animator.motion[C.PLAYER].speed>0.0,"walk phase follows actual per-tick displacement")
+		if not proof_dir.is_empty() and i%3==0:
+			write_proof(d,dims,arena.art_commands(),proof_dir,"anim-01-motion-%03d"%i)
+	check(stride.has("walk_a") and stride.has("walk_b") and stride.has("walk_c"),"live movement cycles three authored poses")
+	var anchor := Vector2(d.snapshot.x,d.snapshot.y)
+	_key(d,KEY_SPACE,true)
+	_key(d,KEY_SPACE,false)
+	d.advance_seconds(1.0/60.0)
+	check(arena.animator.frame(d.snapshot,false)=="dash" and arena.animator.last_travel.back()==anchor,
+		"dash pose and trail start from previous actual position")
+	check(arena.art_commands().any(func(o): return o.get("key")=="guardian_dash"),"authored dash raster is selected")
+	for i in 10:
+		if not proof_dir.is_empty() and i%3==0:
+			write_proof(d,dims,arena.art_commands(),proof_dir,"anim-01-motion-%03d"%(24+i))
+		d.advance_seconds(1.0/60.0)
+	_key(d,KEY_D,false)
+	d.start("counter")
+	_key(d,KEY_F,true)
+	_key(d,KEY_F,false)
+	d.advance_seconds(1.0/60.0)
+	check(d.last_events.any(func(e): return e.kind=="miss") and arena.animator.frame(d.snapshot,false)=="attack"
+		and arena.animator.impacts.is_empty(),"real light miss animates the swing but never creates contact sparks")
+	for i in 4:
+		d.advance_seconds(1.0/60.0)
+	check(arena.animator.frame(d.snapshot,false)=="recover","visual recovery does not delay an instantaneous light")
+	var triggered := false
+	var phases := {}
+	var pure := Animator.new()
+	d.start("counter")
+	while d.snapshot.outcome=="running" and d.snapshot.tick<250:
+		var before: Dictionary = d.snapshot
+		d.advance_seconds(1.0/60.0)
+		var after: Dictionary = d.snapshot
+		var character: String = arena.animator.frame(after,true)
+		phases[character]=true
+		if after.hp<before.hp and not triggered:
+			triggered=true
+			check(arena.animator.frame(after,false)=="hit" and arena.animator.impacts.size()==1
+				and arena.art_commands().any(func(o): return o.get("key")=="guardian_hit"),"confirmed damage selects authored hit raster and sparks")
+			var first: Array = arena.animator.impacts.duplicate(true)
+			d._sync_view()
+			check(arena.animator.impacts==first,"duplicate layout refresh never repeats or clears a contact")
+			pure.observe(before,after,[])
+			check(pure.impacts.is_empty(),"without the confirmed event no visual contact, even on HP change")
+		if not proof_dir.is_empty() and after.tick>=32 and after.tick%3==0:
+			write_proof(d,dims,arena.art_commands(),proof_dir,"anim-02-duel-%03d"%after.tick)
+	check(phases.has("walk_a") or phases.has("walk_b") or phases.has("walk_c"),
+		"real sentinel uses authored locomotion on approach")
+	check(triggered and phases.has("windup") and phases.has("attack") and phases.has("recover"),
+		"real sentinel uses windup / active / recovery poses")
+	check(d.snapshot.outcome=="death" and arena.animator.frame(d.snapshot,false)=="death_a"
+		and arena.art_commands().any(func(o): return o.get("key")=="guardian_death_a"),"real death begins falling raster")
+	var terminal: Dictionary = d.snapshot.duplicate(true)
+	for i in 5:
+		if not proof_dir.is_empty():
+			write_proof(d,dims,arena.art_commands(),proof_dir,"anim-03-fall-%03d"%i)
+		arena.advance_terminal_art(0.05)
+	check(d.snapshot==terminal and arena.animator.frame(d.snapshot,false)=="death_b"
+		and arena.art_commands().any(func(o): return o.get("key")=="guardian_death_b") and arena._impact_ops().is_empty(),
+		"corpse settles and particles expire on cosmetic clock; terminal battle unchanged")
+	d.start("counter")
+	check(arena.animator.impacts.is_empty() and arena.animator.settled==0.0,"retry clears previous death and particles")
 
 func _vec(v: Vector2) -> Array:
 	return [v.x,v.y]

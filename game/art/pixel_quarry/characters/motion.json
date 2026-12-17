@@ -1,0 +1,526 @@
+{
+  "guardian": {
+    "size": [
+      48,
+      48
+    ],
+    "pivot": [
+      24,
+      44
+    ],
+    "poses": [
+      "",
+      "attack",
+      "windup",
+      "recover",
+      "hit",
+      "death_a",
+      "death_b",
+      "idle_b",
+      "walk_a",
+      "walk_b",
+      "walk_c",
+      "dash"
+    ],
+    "preview_ms": {
+      "idle": [
+        [
+          "",
+          520
+        ],
+        [
+          "idle_b",
+          210
+        ],
+        [
+          "",
+          400
+        ]
+      ],
+      "walk": [
+        [
+          "",
+          112
+        ],
+        [
+          "walk_a",
+          96
+        ],
+        [
+          "walk_b",
+          112
+        ],
+        [
+          "walk_c",
+          96
+        ]
+      ],
+      "attack": [
+        [
+          "windup",
+          180
+        ],
+        [
+          "attack",
+          90
+        ],
+        [
+          "recover",
+          125
+        ]
+      ],
+      "hit": [
+        [
+          "hit",
+          100
+        ]
+      ],
+      "death": [
+        [
+          "death_a",
+          174
+        ],
+        [
+          "death_b",
+          300
+        ]
+      ]
+    }
+  },
+  "trapper": {
+    "size": [
+      48,
+      48
+    ],
+    "pivot": [
+      24,
+      44
+    ],
+    "poses": [
+      "",
+      "attack",
+      "windup",
+      "recover",
+      "hit",
+      "death_a",
+      "death_b",
+      "idle_b",
+      "walk_a",
+      "walk_b",
+      "walk_c",
+      "dash"
+    ],
+    "preview_ms": {
+      "idle": [
+        [
+          "",
+          520
+        ],
+        [
+          "idle_b",
+          210
+        ],
+        [
+          "",
+          400
+        ]
+      ],
+      "walk": [
+        [
+          "",
+          112
+        ],
+        [
+          "walk_a",
+          96
+        ],
+        [
+          "walk_b",
+          112
+        ],
+        [
+          "walk_c",
+          96
+        ]
+      ],
+      "attack": [
+        [
+          "windup",
+          138
+        ],
+        [
+          "attack",
+          74
+        ],
+        [
+          "recover",
+          112
+        ]
+      ],
+      "hit": [
+        [
+          "hit",
+          100
+        ]
+      ],
+      "death": [
+        [
+          "death_a",
+          174
+        ],
+        [
+          "death_b",
+          300
+        ]
+      ]
+    }
+  },
+  "sentinel": {
+    "size": [
+      48,
+      48
+    ],
+    "pivot": [
+      24,
+      44
+    ],
+    "poses": [
+      "",
+      "attack",
+      "windup",
+      "recover",
+      "hit",
+      "death_a",
+      "death_b",
+      "idle_b",
+      "walk_a",
+      "walk_b",
+      "walk_c"
+    ],
+    "preview_ms": {
+      "idle": [
+        [
+          "",
+          520
+        ],
+        [
+          "idle_b",
+          210
+        ],
+        [
+          "",
+          400
+        ]
+      ],
+      "walk": [
+        [
+          "",
+          86
+        ],
+        [
+          "walk_a",
+          66
+        ],
+        [
+          "walk_b",
+          88
+        ],
+        [
+          "walk_c",
+          70
+        ]
+      ],
+      "attack": [
+        [
+          "windup",
+          240
+        ],
+        [
+          "attack",
+          92
+        ],
+        [
+          "recover",
+          126
+        ]
+      ],
+      "hit": [
+        [
+          "hit",
+          100
+        ]
+      ],
+      "death": [
+        [
+          "death_a",
+          174
+        ],
+        [
+          "death_b",
+          300
+        ]
+      ]
+    }
+  },
+  "elite": {
+    "size": [
+      48,
+      48
+    ],
+    "pivot": [
+      24,
+      44
+    ],
+    "poses": [
+      "",
+      "attack",
+      "windup",
+      "recover",
+      "hit",
+      "death_a",
+      "death_b",
+      "idle_b",
+      "walk_a",
+      "walk_b",
+      "walk_c"
+    ],
+    "preview_ms": {
+      "idle": [
+        [
+          "",
+          520
+        ],
+        [
+          "idle_b",
+          210
+        ],
+        [
+          "",
+          400
+        ]
+      ],
+      "walk": [
+        [
+          "",
+          120
+        ],
+        [
+          "walk_a",
+          83
+        ],
+        [
+          "walk_b",
+          118
+        ],
+        [
+          "walk_c",
+          87
+        ]
+      ],
+      "attack": [
+        [
+          "windup",
+          266
+        ],
+        [
+          "attack",
+          100
+        ],
+        [
+          "recover",
+          152
+        ]
+      ],
+      "hit": [
+        [
+          "hit",
+          100
+        ]
+      ],
+      "death": [
+        [
+          "death_a",
+          174
+        ],
+        [
+          "death_b",
+          300
+        ]
+      ]
+    }
+  },
+  "heart_phase1": {
+    "size": [
+      72,
+      72
+    ],
+    "pivot": [
+      36,
+      68
+    ],
+    "poses": [
+      "",
+      "attack",
+      "windup",
+      "recover",
+      "hit",
+      "death_a",
+      "death_b",
+      "idle_b",
+      "walk_a",
+      "walk_b",
+      "walk_c"
+    ],
+    "preview_ms": {
+      "idle": [
+        [
+          "",
+          520
+        ],
+        [
+          "idle_b",
+          210
+        ],
+        [
+          "",
+          400
+        ]
+      ],
+      "walk": [
+        [
+          "",
+          164
+        ],
+        [
+          "walk_a",
+          104
+        ],
+        [
+          "walk_b",
+          158
+        ],
+        [
+          "walk_c",
+          110
+        ]
+      ],
+      "attack": [
+        [
+          "windup",
+          292
+        ],
+        [
+          "attack",
+          120
+        ],
+        [
+          "recover",
+          166
+        ]
+      ],
+      "hit": [
+        [
+          "hit",
+          100
+        ]
+      ],
+      "death": [
+        [
+          "death_a",
+          174
+        ],
+        [
+          "death_b",
+          300
+        ]
+      ]
+    }
+  },
+  "heart_phase2": {
+    "size": [
+      72,
+      72
+    ],
+    "pivot": [
+      36,
+      68
+    ],
+    "poses": [
+      "",
+      "attack",
+      "windup",
+      "recover",
+      "hit",
+      "death_a",
+      "death_b",
+      "idle_b",
+      "walk_a",
+      "walk_b",
+      "walk_c"
+    ],
+    "preview_ms": {
+      "idle": [
+        [
+          "",
+          520
+        ],
+        [
+          "idle_b",
+          210
+        ],
+        [
+          "",
+          400
+        ]
+      ],
+      "walk": [
+        [
+          "",
+          124
+        ],
+        [
+          "walk_a",
+          125
+        ],
+        [
+          "walk_b",
+          126
+        ],
+        [
+          "walk_c",
+          125
+        ]
+      ],
+      "attack": [
+        [
+          "windup",
+          256
+        ],
+        [
+          "attack",
+          118
+        ],
+        [
+          "recover",
+          170
+        ]
+      ],
+      "hit": [
+        [
+          "hit",
+          100
+        ]
+      ],
+      "death": [
+        [
+          "death_a",
+          174
+        ],
+        [
+          "death_b",
+          300
+        ]
+      ]
+    }
+  }
+}

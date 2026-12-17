@@ -11,9 +11,15 @@ var session := Coordinator.new()
 var desk: Control
 var active_duel: Control
 var last_submission := {}
+const TERMINAL_HOLD_SECONDS := 0.4
+var _retired_duel: Control
+var _retired_duel_id := 0
 var _ticket := {}
 var _paused := false
 var _pause_button: Button
+var _pause_panel: Control
+const PauseSheet:=preload("res://ui/quarry/pause_panel.gd")
+const QTheme:=preload("res://ui/quarry/skin.gd")
 
 func _ready() -> void:
 	var dir := data_dir_override
@@ -43,7 +49,15 @@ func _show_problem(message: String) -> void:
 	add_child(status)
 
 func _open_duel(ticket: Dictionary) -> void:
+	if _retired_duel_id != 0:
+		desk.cancel_combat(ticket)
+		return
 	if is_instance_valid(active_duel) or not _ticket.is_empty():
+		return
+	# A Duel validates shape; only the current Coordinator can vouch for
+	# the chapter, tier, and exact challenge presented by the desk.
+	if ticket.is_empty() or ticket != session.challenge_ticket():
+		desk.cancel_combat(ticket)
 		return
 	var view: Control = Duel.instantiate()
 	if not view.begin_challenge(ticket):
@@ -58,14 +72,17 @@ func _open_duel(ticket: Dictionary) -> void:
 	add_child(view)
 	_pause_button = Button.new()
 	_pause_button.text = "Пауза"
+	QTheme.button(_pause_button)
+	_pause_button.add_theme_font_size_override("font_size",14)
+	_pause_button.icon=QTheme.icon("pause")
 	_pause_button.tooltip_text = "Пауза / продолжить: Esc или Back"
 	_pause_button.focus_mode = Control.FOCUS_ALL
 	view.add_child(_pause_button)
 	_pause_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_pause_button.offset_left = -160
-	_pause_button.offset_top = 14
-	_pause_button.offset_right = -14
-	_pause_button.offset_bottom = 52
+	_pause_button.offset_left = -99
+	_pause_button.offset_top = 9
+	_pause_button.offset_right = -8
+	_pause_button.offset_bottom = 42
 	_pause_button.pressed.connect(_toggle_pause)
 
 func _on_terminal(payload: Dictionary, origin: Control) -> void:
@@ -78,10 +95,50 @@ func _on_terminal(payload: Dictionary, origin: Control) -> void:
 		if payload.get(k) != _ticket.get(k):
 			_return_without_result()
 			return
+	# Close input and the replay ticket before dispatch. No animation timer is allowed
+	# to delay Coordinator validation, the durable journal write or a refusal.
 	var ticket := _ticket.duplicate(true)
-	_close_duel()
+	_ticket = {}
+	origin.set_process_input(false)
+	origin.set_process_unhandled_input(false)
+	origin.set_physics_process(false)
+	origin.clear_live_input()
+	if is_instance_valid(_pause_button):
+		_pause_button.disabled = true
+		_pause_button.hide()
 	last_submission = desk.submit_battle_replay(ticket, payload.frames)
+	var terminal: bool = origin.snapshot.get("outcome") in ["victory","death","draw"]
+	if last_submission.get("ok",false) and terminal and _terminal_linger_enabled():
+		active_duel = null
+		_paused = false
+		_pause_button = null
+		_retired_duel = origin
+		_retired_duel_id = origin.get_instance_id()
+		_arm_terminal_timer(_retired_duel_id)
+		return
+	_close_duel()
 	desk.restore_focus()
+
+func _terminal_linger_enabled() -> bool:
+	# Native players see the settling tableau. Source/PCK tests that deliberately
+	# dispatch a terminal envelope still return synchronously in headless mode.
+	return DisplayServer.get_name() != "headless"
+
+func _arm_terminal_timer(view_id: int) -> void:
+	get_tree().create_timer(TERMINAL_HOLD_SECONDS,false).timeout.connect(_end_terminal_linger.bind(view_id))
+
+func _end_terminal_linger(view_id: int) -> void:
+	if view_id == 0 or _retired_duel_id != view_id:
+		return
+	var view := _retired_duel
+	_retired_duel = null
+	_retired_duel_id = 0
+	if is_instance_valid(view):
+		view.hide()
+		view.queue_free()
+	if is_instance_valid(desk):
+		desk.show()
+		desk.restore_focus()
 
 func _close_duel() -> void:
 	if is_instance_valid(active_duel):
@@ -92,6 +149,7 @@ func _close_duel() -> void:
 	active_duel = null
 	_paused = false
 	_pause_button = null
+	_pause_panel = null
 	_ticket = {}
 	if is_instance_valid(desk):
 		desk.show()
@@ -111,7 +169,16 @@ func _toggle_pause() -> void:
 	active_duel.clear_live_input()
 	active_duel.set_process_input(not _paused)
 	active_duel.set_physics_process(not _paused)
-	_pause_button.text = "Продолжить" if _paused else "Пауза"
+	_pause_button.visible=not _paused
+	if _paused:
+		_pause_panel=PauseSheet.build(active_duel.snapshot.archetype,active_duel.hud.pad_mode)
+		active_duel.add_child(_pause_panel)
+		_pause_panel.resume_requested.connect(_toggle_pause)
+		_pause_panel.resume_button.grab_focus()
+	elif is_instance_valid(_pause_panel):
+		_pause_panel.hide()
+		_pause_panel.queue_free()
+		_pause_panel=null
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_instance_valid(active_duel):
@@ -119,6 +186,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var pad_back: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK
 	var escape: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE
 	# In combat B is a dash, even on a profile that maps it to UI cancel.
-	if pad_back or escape:
+	var resume_pad: bool=_paused and event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_A
+	if pad_back or escape or resume_pad:
 		get_viewport().set_input_as_handled()
 		_toggle_pause()

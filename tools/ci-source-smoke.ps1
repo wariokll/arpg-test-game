@@ -75,4 +75,8 @@ foreach ($mode in 'raw','pack') {
     $ledger = (New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode ledger")).FullName.Replace('\','/')
     Probe "$mode-bootstrap" ($project + @('--script',$bootstrap)) '^BOOTSTRAP PASS$'
     Probe "$mode-host" ($project + @('--script',$hostTest,'--',$ledger)) '^HOST EXPEDITION checks=[1-9][0-9]* failures=0 ticks=[1-9][0-9]*$'
+    foreach ($case in 'pixel_hud','pixel_folio','pixel_scroll') {
+        $uiLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode $case")).FullName.Replace('\','/')
+        Probe "$mode-$case" ($project + @('--script',(Join-Path $repo "tests/$case.gd"),'--',$uiLedger)) '^PIXEL (HUD|FOLIO|SCROLL) checks=[1-9][0-9]* failures=0$'
+    }
 }
