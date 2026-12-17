@@ -40,3 +40,13 @@ grep -Eq '^ELITE PASS checks=[1-9][0-9]*$' "$run/combat_elite.log"
 grep -Eq 'World graph: [1-9][0-9]* assertions; .*failures=0$' "$run/world_graph.log"
 grep -Eq '^DUEL QUARRY PASS checks=[1-9][0-9]*$' "$run/duel_quarry.log"
 python3 "$root/tests/world_risk_model.py"
+
+GODOT_BIN="$godot" bash "$root/tests/expedition_check.sh"
+mkdir -p "$run/hub-ledger" "$run/host-ledger"
+"$godot" --headless --path "$root/game" --script "$root/tests/duel_playable_challenge.gd" 2>&1 | tee "$run/challenge.log"
+"$godot" --headless --path "$root/game" --script "$root/tests/hub_route.gd" -- "$run/hub-ledger" 2>&1 | tee "$run/hub.log"
+"$godot" --headless --path "$root/game" --script "$root/tests/host_expedition.gd" -- "$run/host-ledger" 2>&1 | tee "$run/host.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/"{challenge,hub,host}.log; then exit 1; fi
+grep -Eq '^DUEL CHALLENGE PASS checks=[1-9][0-9]*$' "$run/challenge.log"
+grep -Eq '^HOST EXPEDITION checks=[1-9][0-9]* failures=0 ' "$run/host.log"
+GODOT_BIN="$godot" python3 "$root/tests/expedition_tip_crashes.py"

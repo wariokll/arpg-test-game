@@ -45,13 +45,24 @@ func threat_view() -> Dictionary:
 	if z.is_empty():
 		return {}
 	var p := Vector2(z.x, z.y)
-	return {"zone": z, "center": screen_point(p), "outline": _disk(p, z.radius),
+	var outline := PackedVector2Array()
+	if z.shape == "disk":
+		# Preserve the existing training outline, refine the ellipse for the elite.
+		outline = _disk(p, z.radius, 128 if snapshot.has("encounter") else 48)
+	elif z.shape == "strip":
+		var tx := Vector2(z.half_x, 0)
+		var ty := Vector2(0, z.half_y)
+		for corner in [p-tx-ty, p+tx-ty, p+tx+ty, p-tx+ty, p-tx-ty]:
+			outline.append(screen_point(corner))
+	else:
+		return {}
+	return {"zone": z, "center": screen_point(p), "outline": outline,
 		"mode": snapshot.phase, "ticks_remaining": maxi(0, z.from_tick - snapshot.tick)}
 
-func _disk(at: Vector2, radius: float) -> PackedVector2Array:
+func _disk(at: Vector2, radius: float, sides: int = 48) -> PackedVector2Array:
 	var pts := PackedVector2Array()
-	for i in range(49):
-		var rad := TAU * float(i % 48) / 48.0
+	for i in range(sides + 1):
+		var rad := TAU * float(i % sides) / sides
 		pts.append(screen_point(at + Vector2(cos(rad), sin(rad)) * radius))
 	return pts
 
@@ -151,7 +162,7 @@ func art_commands() -> Array:
 	var signal_ops: Array = []
 	if not danger.is_empty():
 		var points: PackedVector2Array = danger.outline.duplicate()
-		points.remove_at(points.size()-1) # F adds closure; the reducer-facing outline stays at 49 entries.
+		points.remove_at(points.size()-1) # F adds closure; the exact projection supplies the corners.
 		signal_ops = F.commands(points,F.Phase.WINDUP if danger.mode=="warning" else F.Phase.ACTIVE)
 		if not signal_ops.is_empty():
 			ops.append(signal_ops[0])

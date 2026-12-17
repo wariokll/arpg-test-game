@@ -52,3 +52,30 @@ To produce a geometry reconstruction of the **actual** duel at key warning and
 impact states, pass `-- --proof-dir=/existing/path` to `duel_quarry.gd`.
 This exports the canvas commands and an approximate HUD drawn at the measured
 scene layout. It is not a screenshot of Godot's raster output.
+
+## World-issued challenges
+
+Host creates one Duel per normalized ticket:
+`begin_challenge({run_id, node, challenge, origin, encounter})` returns a
+boolean and may be called before the scene is added. Strings are validated;
+`challenge` is a 64-character lowercase SHA-256 identifier supplied by the
+host, not a client-generated proof. `encounter` is `fixture` or
+`quarry_elite`, `origin` is `counter` or `trapper`. Do not pass saved combat
+snapshots or results; only the reducer creates the initial state. The
+standalone mode remains available via `start(origin, encounter = "fixture")`.
+
+External mode hides local retry and character switching. At terminal,
+`challenge_finished` fires once with `{kind:"battle", run_id, node,
+challenge, frames}`, including only detached accepted InputFrames in tick
+order. No client result, HP, reward, or outcome is transmitted. A cancelled
+scene delivers no replay. The host must validate the original ticket and
+replay these inputs in the relevant run context before committing anything;
+it creates a fresh Duel for the next challenge or for an authorized retry.
+
+The arena's Quarry Art uses the reducer's locked center and radius or exact
+strip corners. Both the warning and active art are drawn through the existing
+arena projection and pointer inverse; the disk ellipse is tessellated only
+for rendering. Collision, time and telemetry are still decided by the
+fixed-tick reducer. `tests/duel_playable_challenge.gd` covers both instruments
+of control, both hazards and terminal submission; it does not claim a rating
+for game feel, a physical gamepad test, or that the full expedition is wired.

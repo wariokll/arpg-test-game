@@ -31,6 +31,11 @@ for platform in Linux Windows; do
     grep -Eq '^ELITE PASS checks=[1-9][0-9]*$' "$run/$platform.combat_elite.log"
     grep -Eq 'World graph: [1-9][0-9]* assertions; .*failures=0$' "$run/$platform.world_graph.log"
     grep -Eq '^DUEL QUARRY PASS checks=[1-9][0-9]*$' "$run/$platform.duel_quarry.log"
+    mkdir -p "$run/$platform.host-ledger"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_challenge.gd") 2>&1 | tee "$run/$platform.challenge.log"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/host_expedition.gd" -- "$run/$platform.host-ledger") 2>&1 | tee "$run/$platform.host.log"
+    grep -Eq '^DUEL CHALLENGE PASS checks=[1-9][0-9]*$' "$run/$platform.challenge.log"
+    grep -Eq '^HOST EXPEDITION checks=[1-9][0-9]* failures=0 ' "$run/$platform.host.log"
 done
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/"*.log; then exit 1; fi
 echo 'PACK SMOKE PASS (Linux/Windows PCK; no native executable tested)'
