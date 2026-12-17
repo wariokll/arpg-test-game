@@ -83,6 +83,7 @@ for platform in Linux Windows; do
     grep -Eq '^CAMP PRACTICE checks=[1-9][0-9]* failures=0$' "$run/$platform.camp-practice.log"
     GODOT_BIN="$godot" bash "$root/tools/early-response-check.sh" pack "$pack"
     GODOT_BIN="$godot" bash "$root/tests/training_v2_tape.sh" "$pack"
+    GODOT_BIN="$godot" python3 "$root/tests/training_ticket_resume.py" --pack "$pack"
     mkdir -p "$run/$platform.host-ledger"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_challenge.gd") 2>&1 | tee "$run/$platform.challenge.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/host_expedition.gd" -- "$run/$platform.host-ledger") 2>&1 | tee "$run/$platform.host.log"
