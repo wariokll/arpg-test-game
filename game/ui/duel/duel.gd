@@ -4,6 +4,7 @@ signal challenge_finished(payload: Dictionary)
 signal checkpoint_failed(error: String)
 const CHALLENGE_KEYS := ["run_id", "node", "challenge", "origin", "encounter"]
 const C := preload("res://core/combat/fixture_combat.gd")
+const SignaturePolicy := preload("res://core/expedition/signature_policy.gd")
 const InputAdapter := preload("res://ui/duel/duel_input.gd")
 const Arena := preload("res://ui/duel/duel_arena.gd")
 const DT := 1.0 / C.HZ
@@ -88,7 +89,8 @@ func begin_challenge(ticket: Variant, confirmed_frames: Array = [], record: Call
 	if not _challenge.is_empty() or typeof(ticket) != TYPE_DICTIONARY:
 		return false
 	var has_threat: bool = ticket.has("threat")
-	if ticket.size() != CHALLENGE_KEYS.size()+int(has_threat):
+	var has_signature: bool = ticket.has(SignaturePolicy.TICKET_KEY)
+	if ticket.size() != CHALLENGE_KEYS.size()+int(has_threat)+int(has_signature):
 		return false
 	if has_threat and (typeof(ticket.threat) != TYPE_INT or ticket.threat != 1):
 		return false
@@ -100,7 +102,10 @@ func begin_challenge(ticket: Variant, confirmed_frames: Array = [], record: Call
 			return false
 	if not _identifier(ticket.challenge, "0123456789abcdef", 64, 64):
 		return false
-	var initial := C.initial_state(ticket.origin, ticket.encounter, ticket.get("threat",0))
+	var profile := SignaturePolicy.decode_ticket(ticket.origin,ticket)
+	if not profile.ok:
+		return false
+	var initial := C.initial_state(ticket.origin, ticket.encounter, ticket.get("threat",0),profile.rule_ids)
 	if initial.is_empty():
 		return false
 	if confirmed_frames.size() > C.MAX_TICK:
@@ -111,7 +116,7 @@ func begin_challenge(ticket: Variant, confirmed_frames: Array = [], record: Call
 			return false
 		initial=step.state
 	_checkpoint=record
-	_challenge = ticket.duplicate() # Only scalar fields; no caller-owned state references.
+	_challenge = ticket.duplicate(true) # The optional companion is nested and detached.
 	_encounter = _challenge.encounter
 	if arena == null:
 		_pending_start = initial
@@ -128,7 +133,8 @@ func _start_from(initial: Dictionary, confirmed_frames: Array = []) -> void:
 	input = InputAdapter.new()
 	_frames = confirmed_frames.duplicate(true)
 	_checkpoint_blocked = false
-	var pristine := C.initial_state(initial.archetype,_encounter,_challenge.get("threat",0))
+	var profile := SignaturePolicy.decode_ticket(initial.archetype,_challenge)
+	var pristine := C.initial_state(initial.archetype,_encounter,_challenge.get("threat",0),profile.rule_ids)
 	enemy_hp.max_value = pristine.enemy_hp
 	_sync_view()
 	if not _challenge.is_empty() and snapshot.outcome != "running":

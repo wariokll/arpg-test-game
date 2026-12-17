@@ -80,8 +80,8 @@ foreach ($mode in 'raw','pack') {
     $resumeLedger = (New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode battle resume ledger")).FullName.Replace('\','/')
     Probe "$mode-battle-checkpoint" ($project + @('--script',$resumeTest,'--',$resumeLedger,'prepare_clean')) '^BATTLE RESUME PASS prepare_clean$'
     Probe "$mode-battle-resume" ($project + @('--script',$resumeTest,'--',$resumeLedger,'resume_clean')) '^BATTLE RESUME PASS resume_clean$'
-    foreach ($case in 'pixel_hud','pixel_folio','pixel_scroll') {
+    foreach ($case in 'pixel_hud','pixel_folio','pixel_scroll','pixel_signature_ui','pixel_signature_live_hud') {
         $uiLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode $case")).FullName.Replace('\','/')
-        Probe "$mode-$case" ($project + @('--script',(Join-Path $repo "tests/$case.gd"),'--',$uiLedger)) '^PIXEL (HUD|FOLIO|SCROLL) checks=[1-9][0-9]* failures=0$'
+        Probe "$mode-$case" ($project + @('--script',(Join-Path $repo "tests/$case.gd"),'--',$uiLedger)) '^PIXEL (HUD|FOLIO|SCROLL|SIGNATURE UI|SIGNATURE LIVE) checks=[1-9][0-9]* failures=0$'
     }
 }

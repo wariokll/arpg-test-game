@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "energy": {"maximum":6,"recharge_on_parry":2,"recharge_on_mine_contact":2},
+  "skills": {
+    "shove": {"cost":3,"cooldown":30,"reach":256,"push":300,"diagonal_push":212},
+    "return_thread": {"cost":2,"cooldown":75,"recast_delay":8,"duration":78},
+    "stone_debt": {"cost":2,"cooldown":36,"hold":12},
+    "false_trail": {"cost":2,"cooldown":80,"reach":216,"diagonal":153,"duration":60},
+    "break_stride": {"cost":2,"cooldown":46,"reach":266,"windup":8,"hold":6},
+    "draw_snare": {"cost":2,"cooldown":54,"reach":192,"diagonal":136,"half_width":84,"duration":70,"hold":9}
+  }
+}

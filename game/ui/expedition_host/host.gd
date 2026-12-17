@@ -20,6 +20,7 @@ var _pause_button: Button
 var _pause_panel: Control
 const PauseSheet:=preload("res://ui/quarry/pause_panel.gd")
 const QTheme:=preload("res://ui/quarry/skin.gd")
+const ResumeNotice:=preload("res://ui/quarry/battle_resume_notice.gd")
 
 func _ready() -> void:
 	var dir := data_dir_override
@@ -35,7 +36,7 @@ func _ready() -> void:
 			return
 	var opened := session.open_session(dir, Items.copy_v1(), "local_player", [])
 	if not opened.get("ok",false):
-		_show_problem("Не удалось открыть профиль. Существующие сохранения не заменены.\nКод: " + str(opened.get("error","unknown")))
+		_show_problem(ResumeNotice.describe(str(opened.get("error","unknown")),true) + "\nПапка профиля: " + dir)
 		return
 	desk = Desk.instantiate()
 	add_child(desk)
@@ -44,9 +45,14 @@ func _ready() -> void:
 
 func _show_problem(message: String) -> void:
 	var status := Label.new()
-	status.position = Vector2(22,22)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.text = message
 	add_child(status)
+	status.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	status.offset_left = 22
+	status.offset_top = 22
+	status.offset_right = -22
+	status.offset_bottom = -22
 
 func _open_duel(ticket: Dictionary) -> void:
 	if _retired_duel_id != 0:

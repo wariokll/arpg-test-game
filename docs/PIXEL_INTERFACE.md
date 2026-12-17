@@ -20,3 +20,22 @@ godot --headless --path game --script "$PWD/tests/quarry_ui_capture.gd" -- "$out
 python3 tools/render-quarry-ui.py "$out"/*.json
 ```
 The file names identify the recorded *game* viewport; a separate 20px provenance caption sits beneath it. The capture opens the real host, goes from a new camp to a genuine fight, pauses, resumes, earns the beacon and captures its choices. It collects Godot scene control bounds, visibility, colors, focus, values and original marks plus the authority-driven Arena drawing stream. Pillow rasterizes this reconstruction using its own font and line drawing: it is not a GPU/native screenshot. The temporary ledger is new on every run; beacon offers may differ because the normal launch intentionally uses system entropy.
+
+## Certified item geometry
+An owned item's potential signature and class are always described as potential in
+the desk; an active arena indicator appears only if the reducer emits
+`active_signature` for the certified launch. The signed differences report
+geometry gained/lost as well as roll differences. No effect is inferred from
+item rarity or inventory presence. Counterpulse extends range in a narrower
+forward wedge only during the parry follow-up. For readiness, the displayed
+state considers the next available tick and the exclusive expiry. Trap Fan
+leaves the middle line safe and arms more slowly; the displayed countdown
+comes from the same authoritative mine geometry used by Arena.
+
+`pixel_signature_ui.gd` covers the role mismatch, actual rolls and rules,
+an actual successful parry through Godot input, the exclusive counter
+boundary, and the reducer's armed tick. `pixel_signature_live_hud.gd` selects
+a real minted and owned item through the desk, launches, opens the exact
+authority-issued ticket, and verifies the instrument panel and first mine.
+Both run on source and mounted PCK in their CI gates; these are not physical
+device, framerate or native rendering checks.

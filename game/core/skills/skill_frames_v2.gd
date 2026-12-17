@@ -15,12 +15,17 @@ const HOLD := 2
 const RELEASE := 3
 const SLOT_COUNT := 4
 const RULESET := "training-input-pair-v2"
+const REGISTRY_RULESET := "training-action-registry-v2"
 const WIRE_KEYS := ["version","tick","actor_id","move_x","move_y","aim_x","aim_y","action_slot","edge"]
 const STAMP_KEYS := ["version","profile_id","origin","ticket_scope","ruleset_id","ruleset_sha","slots","sha"]
 const CONTEXT_KEYS := ["profile_id","origin","ticket_scope","ruleset_id","ruleset_sha"]
 const ORIGIN_WHITELIST := {
 	"counter": ["guard","shove","stone_debt"],
 	"trapper": ["mine","return_thread","false_trail"],
+}
+const REGISTRY_WHITELIST := {
+	"counter": ["guard","shove","stone_debt","break_stride"],
+	"trapper": ["mine","return_thread","false_trail","draw_snare"],
 }
 const DOMAIN := "arpg/skill-loadout/v2\n"
 
@@ -54,6 +59,12 @@ class Lock extends RefCounted:
 		return fields[6].split("|",true,3)[ordinal]
 	func digest()->String:
 		return _trusted_sha if _canonical.sha256_text()==_trusted_sha else ""
+	func _field(index:int)->String:
+		var fields:=_canonical.split("\n",true)
+		return fields[index] if fields.size()==8 else ""
+	func origin_id()->String: return _field(2)
+	func ruleset_id()->String: return _field(4)
+	func ruleset_sha()->String: return _field(5)
 
 static func _exact_map(data:Variant, keys:Array)->bool:
 	if typeof(data)!=TYPE_DICTIONARY or data.size()!=keys.size(): return false
@@ -78,16 +89,17 @@ static func _hex64(data:Variant)->bool:
 static func _valid_context(context:Variant)->bool:
 	return (_exact_map(context,CONTEXT_KEYS) and _id(context.profile_id,96)
 		and typeof(context.origin)==TYPE_STRING and ORIGIN_WHITELIST.has(context.origin)
-		and _hex64(context.ticket_scope) and typeof(context.ruleset_id)==TYPE_STRING and context.ruleset_id==RULESET
+		and _hex64(context.ticket_scope) and typeof(context.ruleset_id)==TYPE_STRING and context.ruleset_id in [RULESET,REGISTRY_RULESET]
 		and _hex64(context.ruleset_sha))
 
-static func _valid_slots(origin:String, slots:Variant)->bool:
+static func _valid_slots(origin:String, ruleset:String, slots:Variant)->bool:
 	if typeof(slots)!=TYPE_ARRAY or slots.size()!=SLOT_COUNT: return false
+	var allowed:Dictionary=REGISTRY_WHITELIST if ruleset==REGISTRY_RULESET else ORIGIN_WHITELIST
 	var seen:Dictionary={}
 	for skill in slots:
 		if typeof(skill)!=TYPE_STRING: return false
 		if skill=="": continue
-		if skill not in ORIGIN_WHITELIST[origin] or seen.has(skill): return false
+		if skill not in allowed[origin] or seen.has(skill): return false
 		seen[skill]=true
 	return true
 
@@ -102,7 +114,7 @@ static func _canonical_text(context:Dictionary, slots:Array)->String:
 
 ## Only authority may call this with resolved, owned and entitled choices.
 static func make_stamp(trusted_context:Variant, slots:Variant)->Dictionary:
-	if not _valid_context(trusted_context) or not _valid_slots(trusted_context.origin,slots): return {}
+	if not _valid_context(trusted_context) or not _valid_slots(trusted_context.origin,trusted_context.ruleset_id,slots): return {}
 	var stamp:Dictionary=trusted_context.duplicate()
 	stamp["version"]=VERSION
 	stamp["slots"]=slots.duplicate()
@@ -115,7 +127,7 @@ static func validate_lock(stamp:Variant, trusted_context:Variant, expected_sha:V
 	if typeof(stamp.version)!=TYPE_INT or stamp.version!=VERSION or not _hex64(stamp.sha) or stamp.sha!=expected_sha: return null
 	for key in CONTEXT_KEYS:
 		if typeof(stamp[key])!=TYPE_STRING or stamp[key]!=trusted_context[key]: return null
-	if not _valid_slots(trusted_context.origin,stamp.slots) or _canonical_text(trusted_context,stamp.slots).sha256_text()!=expected_sha: return null
+	if not _valid_slots(trusted_context.origin,trusted_context.ruleset_id,stamp.slots) or _canonical_text(trusted_context,stamp.slots).sha256_text()!=expected_sha: return null
 	var lock:=Lock.new()
 	lock._canonical=_canonical_text(trusted_context,stamp.slots)
 	lock._trusted_sha=expected_sha
@@ -159,11 +171,14 @@ static func parse(wire:Variant, lock:Lock, expected_tick:int, previous_pressed:i
 			if slot!=NONE or previous_pressed!=NONE: return _fail("edge")
 		PRESS:
 			if slot==NONE or previous_pressed!=NONE: return _fail("edge")
-			if skill in ["light","dash","shove","false_trail"] and wire.aim_x==0 and wire.aim_y==0:
+			var requires_aim:=skill in ["light","dash","shove","false_trail","break_stride","draw_snare"] or (skill=="mine" and lock.ruleset_id()==REGISTRY_RULESET)
+			if requires_aim and wire.aim_x==0 and wire.aim_y==0:
 				return _fail("missing_aim")
 			next_pressed=slot
 		HOLD:
 			if slot==NONE or slot!=previous_pressed: return _fail("edge")
+			if skill=="light" and wire.aim_x==0 and wire.aim_y==0 and lock.ruleset_id()==REGISTRY_RULESET:
+				return _fail("missing_aim")
 		RELEASE:
 			if slot==NONE or slot!=previous_pressed: return _fail("edge")
 			next_pressed=NONE

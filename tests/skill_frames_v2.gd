@@ -115,5 +115,12 @@ func _test()->void:
 	ck(V.parse(copy,lock,1,0).error=="missing_aim","aim-required press fails")
 	copy.action_slot=3
 	ck(V.parse(copy,lock,1,0).ok,"directionless guard accepts neutral aim")
+	var ambiguous:=context("trapper")
+	ambiguous.profile_id=V.REGISTRY_RULESET
+	var prototype:=V.make_stamp(ambiguous,["mine","","",""])
+	var pinned:=V.validate_lock(prototype,ambiguous,prototype.sha)
+	var neutral_mine:=frame(1,3,V.PRESS)
+	neutral_mine.aim_x=0
+	ck(pinned.ruleset_id()==V.RULESET and V.parse(neutral_mine,pinned,1,0).ok,"profile name cannot change the prototype ruleset")
 	print("SKILL FRAME V2 checks=%d failures=%d"%[n,bad])
 	quit(1 if bad else 0)

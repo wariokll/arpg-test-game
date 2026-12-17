@@ -1,4 +1,5 @@
 extends RefCounted
+const Signature:=preload("res://ui/quarry/signature_readout.gd")
 const S:=preload("res://ui/quarry/skin.gd")
 const ART:={"camp":preload("res://ui/quarry/plates/camp.png"),"route":preload("res://ui/quarry/plates/route.png"),
 	"seal":preload("res://ui/quarry/plates/seal.png"),"gate":preload("res://ui/quarry/plates/gate.png")}
@@ -68,5 +69,7 @@ static func compare(candidate: Dictionary, equipped: Dictionary, slot_label: Str
 		var delta: int=to[k]-before[k]
 		if delta==0: continue
 		changes.append("%s %+d" % [AXES[k],delta])
+	var effects:=Signature.delta(candidate,equipped)
+	if not effects.is_empty():changes.append(effects)
 	var what:="Пустой слот" if equipped.is_empty() else "Надето"
 	return "%s · %s: %s" % [what,slot_label,"свойства без изменений" if changes.is_empty() else "  /  ".join(changes)]

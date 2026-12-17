@@ -5,6 +5,7 @@ const C = preload("res://core/combat/fixture_combat.gd")
 const I = preload("res://core/items/items.gd")
 const M = preload("res://core/meta/expedition.gd")
 const T = preload("res://core/meta/threat_policy.gd")
+const S = preload("res://core/expedition/signature_policy.gd")
 const ADAPTER := "sluice_duel_elite_v1"
 # Deliberately not ADAPTER: never invalidate legacy genesis, hashes, or Meta operation IDs.
 const BOSS_RULES := "quarry_boss_v1"
@@ -63,6 +64,7 @@ static func ticket(s: Dictionary) -> Dictionary:
 	var tier := combat_threat(s)
 	if tier != 0:
 		out.threat = tier
+	out.merge(s.get("signature_plan",{}).get("ticket_extension",{}).duplicate(true))
 	return out
 
 static func _challenge(s: Dictionary) -> String:
@@ -70,16 +72,29 @@ static func _challenge(s: Dictionary) -> String:
 	# Exact historical hashing for both old command forms under tier 0.
 	if s.get("threat",0) != 0:
 		data.append_array([T.VERSION,s.threat,combat_threat(s)])
+	data.append_array(s.get("signature_plan",{}).get("challenge_suffix",[]))
 	return digest(data)
 
 static func _combat(s: Dictionary, frames: Array) -> String:
 	if frames.is_empty() or frames.size() > C.MAX_TICK: return ""
-	var state := C.initial_state(s.archetype,encounter(s),combat_threat(s))
+	var state := C.initial_state(s.archetype,encounter(s),combat_threat(s),
+		s.get("signature_plan",{}).get("rule_ids",[]))
 	for f in frames:
 		var step := C.step(state,f)
 		if not step.ok: return ""
 		state = step.state
 	return state.outcome if state.outcome in ["victory","death","draw"] else ""
+
+## Preflight only fresh live launches. Authority recomputes after Meta accepts
+## the operation; this probe never grants a rule or touches persistent state.
+static func wants_signature_stamp(raw: Dictionary, s: Dictionary, command: Dictionary) -> bool:
+	if not command.get("archetype") is String:
+		return false
+	var plan := M.preview(raw,s.profile,{"seed":command.get("seed"),"selection":command.get("selection"),"insured":command.get("insured")})
+	if not plan.ok:
+		return false
+	var verified := S.resolve(raw,s.profile.payload.owned,plan.loadout,command.archetype,S.stamp())
+	return verified.ok and not verified.rule_ids.is_empty()
 
 static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictionary:
 	var s := prev.duplicate(true)
@@ -101,6 +116,11 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 					return bad("launch_threat_stamp")
 				tier = stamp.tier
 				keys.append("threat_stamp")
+			var stamped_signature := cmd.has(S.STAMP_KEY)
+			if stamped_signature:
+				if not cmd[S.STAMP_KEY] is Dictionary or cmd[S.STAMP_KEY] != S.stamp() or cmd.get("boss_rules") != BOSS_RULES:
+					return bad("launch_signature_stamp")
+				keys.append(S.STAMP_KEY)
 			if not _shape(cmd,keys) or not cmd.run_id is String or not cmd.seed is int or not cmd.archetype is String or cmd.archetype not in ["counter","trapper"] or not cmd.selection is Dictionary or not cmd.insured is String:
 				return bad("launch_shape")
 			if s.phase not in ["hub","finished"]: return bad("run_active")
@@ -115,6 +135,12 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 			s.boss_rules = cmd.get("boss_rules", "")
 			r = _meta(s,raw,key,"launch",{"seed":cmd.seed,"selection":cmd.selection,"insured":cmd.insured},ops)
 			if not r.ok: return r
+			s.erase("signature_plan")
+			if stamped_signature:
+				var plan := S.resolve(raw,s.profile.payload.owned,s.run.payload.loadout,s.archetype,cmd[S.STAMP_KEY])
+				if not plan.ok: return plan
+				if plan.rule_ids.is_empty(): return bad("inactive_signature_stamp")
+				s.signature_plan = plan
 		"battle_open":
 			if not _shape(cmd,["kind","run_id","node","challenge"]) or s.phase != "battle" \
 					or cmd.run_id != s.graph.run_id or cmd.node != s.node or cmd.challenge != s.challenge:

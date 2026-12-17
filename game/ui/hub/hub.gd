@@ -3,6 +3,7 @@ extends Control
 signal combat_requested(ticket: Dictionary)
 const QuarrySkin := preload("res://ui/quarry/skin.gd")
 const Folio := preload("res://ui/quarry/folio.gd")
+const ResumeNotice := preload("res://ui/quarry/battle_resume_notice.gd")
 const STONE := QuarrySkin.BG
 const PANEL := QuarrySkin.PLATE
 const INK := QuarrySkin.INK
@@ -17,7 +18,6 @@ const Items := preload("res://core/items/items.gd")
 const Catalog := preload("res://core/items/item_catalog.gd")
 const Meta := preload("res://core/meta/expedition.gd")
 const SLOT := {"relic_1":"Реликвия I", "relic_2":"Реликвия II", "main_hand":"Основная рука", "off_hand":"Вторая рука", "head":"Голова", "body":"Корпус", "hands":"Перчатки", "feet":"Обувь"}
-const RULE := {"counterpulse":"Ответный импульс", "trap_fan":"Веер ловушек"}
 const ORIGIN := {"counter":"Страж", "trapper":"Ловчий"}
 var _session: Object
 var _snapshot := {}
@@ -219,6 +219,8 @@ func refresh(prefer := "") -> void:
 				for item in s.offers:
 					var row: String=str(ITEM.get(item.base_id,item.base_id))
 					var tip:=Folio.trait_line(item,_bases.get(item.base_id,{}))+"\n"+_offer_compare(item,s)
+					var effect:=Folio.Signature.item_text(item,s.get("archetype",""))
+					if not effect.is_empty():tip+="\n"+effect
 					var choice:=_action("item_"+str(item.instance_id),row+"\n"+tip,_secure.bind(item.duplicate(true)))
 					choice.tooltip_text=row+"\n"+tip
 			"finished":
@@ -401,6 +403,8 @@ func _gear_view(owned: Dictionary) -> void:
 		var title := _item_name(owned[current]) if owned.has(current) else "Предмет недоступен"
 		_label(_list,title,21,INK)
 		if owned.has(current):
+			var effect:=Folio.Signature.item_text(owned[current],_selected)
+			if not effect.is_empty(): _label(_list,effect,15,QUIET)
 			# Browsing alternatives is read-only. Occupied slots still require explicit removal.
 			for alt in _compatible(owned,_gear_slot):
 				if alt.instance_id!=current:
@@ -413,18 +417,20 @@ func _gear_view(owned: Dictionary) -> void:
 		_action("unequip","Освободить слот",_set_gear.bind(_gear_slot,""))
 		return
 	for item in _compatible(owned,_gear_slot):
-		var rules := PackedStringArray()
-		for id in item.rule_ids:
-			rules.append(str(RULE.get(id,id)))
+		var rules:=Folio.Signature.item_names(item)
 		var label := "%s   ·   %s
 Настройка: %d  ·  %s" % [_item_name(item),item.instance_id.left(6),_bases[item.base_id].capacity,"Нет особого правила" if rules.is_empty() else ", ".join(rules)]
+		var brief:=Folio.Signature.item_brief(item,_selected)
+		if not brief.is_empty(): label+="\n"+brief
 		var selection := _prepared_gear.duplicate()
 		selection[_gear_slot] = item.instance_id
 		var fit := _preview_gear(_snapshot,selection,_insured)
 		if not fit.ok: label += "
 "+_gear_error(fit)
 		# The callback revalidates with fresh ownership and does not clear an occupied slot.
-		_action("equip_"+str(item.instance_id),label,_set_gear.bind(_gear_slot,item.instance_id))
+		var option:=_action("equip_"+str(item.instance_id),label,_set_gear.bind(_gear_slot,item.instance_id))
+		var effect:=Folio.Signature.item_text(item,_selected)
+		if not effect.is_empty():option.tooltip_text=effect
 
 func _clear_selection() -> void:
 	_prepared_gear.clear()
@@ -481,7 +487,10 @@ func _send(cmd: Dictionary) -> Dictionary:
 		return {"ok":false,"error":"stale_view"}
 	_confirm.clear()
 	var result: Dictionary = _session.call("dispatch",cmd.duplicate(true))
-	_notice = "" if result.get("ok",false) else ("Действие не принято: " + str(result.get("error","недоступно")))
+	if not result.get("ok",false) and cmd.get("kind") == "battle":
+		_notice = ResumeNotice.describe(str(result.get("error","недоступно")),false)
+	else:
+		_notice = "" if result.get("ok",false) else ("Действие не принято: " + str(result.get("error","недоступно")))
 	refresh()
 	return result
 
@@ -506,7 +515,7 @@ func cancel_combat(ticket: Dictionary) -> void:
 func report_battle_checkpoint(ticket: Dictionary, error: String) -> void:
 	if _requested.is_empty() or ticket != _requested: return
 	_requested.clear()
-	_notice = "Ход не подтверждён. Бой не завершён: продолжи с последнего сохранённого хода. Код: " + error
+	_notice = ResumeNotice.describe(error,false)
 	refresh("fight")
 
 func submit_battle_replay(ticket: Dictionary, frames: Array) -> Dictionary:

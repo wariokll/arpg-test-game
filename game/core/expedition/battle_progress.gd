@@ -1,6 +1,7 @@
 extends RefCounted
 ## Fixed-width append-only transcript for one authorised encounter.
 const C := preload("res://core/combat/fixture_combat.gd")
+const S := preload("res://core/expedition/signature_policy.gd")
 const FOLDER := "battle_progress"
 const FIELDS := 14
 const HASH := 32
@@ -80,7 +81,12 @@ static func read(root: DirAccess, ticket: Dictionary) -> Dictionary:
 	if data.size() != file.get_length():
 		return _bad("battle_progress_read")
 	var rolling := _seed(ticket)
-	var state := C.initial_state(ticket.origin,ticket.encounter,ticket.get("threat",0))
+	var profile := S.decode_ticket(ticket.origin,ticket)
+	if not profile.ok:
+		return _bad("battle_progress_context")
+	var state := C.initial_state(ticket.origin,ticket.encounter,ticket.get("threat",0),profile.rule_ids)
+	if state.is_empty():
+		return _bad("battle_progress_context")
 	var frames := []
 	var pos := 0
 	while pos+ROW <= data.size():

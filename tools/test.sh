@@ -28,6 +28,12 @@ for case in intent_drills skill_frames_v2; do
 done
 grep -Eq '^INTENT DRILLS checks=[1-9][0-9]* failures=0$' "$run/intent_drills.log"
 grep -Eq '^SKILL FRAME V2 checks=[1-9][0-9]* failures=0$' "$run/skill_frames_v2.log"
+mkdir -p "$run/resume-notice-ledger"
+"$godot" --headless --path "$root/game" --script "$root/tests/battle_resume_notice.gd" -- "$run/resume-notice-ledger" 2>&1 | tee "$run/resume-notice.log"
+"$godot" --headless --path "$root/game" --script "$root/tests/action_registry_v2.gd" 2>&1 | tee "$run/action-registry.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/"{resume-notice,action-registry}.log; then exit 1; fi
+grep -Eq '^BATTLE RESUME NOTICE checks=[1-9][0-9]* failed=0$' "$run/resume-notice.log"
+grep -Eq '^ACTION REGISTRY V2 checks=[1-9][0-9]* failures=0$' "$run/action-registry.log"
 GODOT_BIN="$godot" bash "$root/tests/items_check.sh"
 bash "$root/tools/verify-data.sh"
 GODOT_BIN="$godot" bash "$root/tools/validator/test.sh"
@@ -62,6 +68,10 @@ python3 "$root/tests/world_risk_model.py"
 
 GODOT_BIN="$godot" bash "$root/tests/expedition_check.sh"
 RESUME_ALREADY_IMPORTED=1 GODOT_BIN="$godot" bash "$root/tests/battle_resume_check.sh"
+"$godot" --headless --path "$root/game" --script "$root/tests/expedition_signature_resolution.gd" 2>&1 | tee "$run/signature-resolution.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/signature-resolution.log"; then exit 1; fi
+grep -Eq '^EXPEDITION SIGNATURE RESOLUTION PASS checks=[1-9][0-9]*$' "$run/signature-resolution.log"
+GODOT_BIN="$godot" bash "$root/tests/expedition_signature_check.sh"
 mkdir -p "$run/hub-ledger" "$run/host-ledger"
 "$godot" --headless --path "$root/game" --script "$root/tests/duel_playable_challenge.gd" 2>&1 | tee "$run/challenge.log"
 "$godot" --headless --path "$root/game" --script "$root/tests/hub_route.gd" -- "$run/hub-ledger" 2>&1 | tee "$run/hub.log"
@@ -75,11 +85,11 @@ mkdir -p "$run/hub-gear-ledger"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/hub-gear.log"; then exit 1; fi
 grep -Eq '^HUB GEAR: [1-9][0-9]* checks; 0 failed$' "$run/hub-gear.log"
 
-for scene in pixel_folio pixel_scroll; do
+for scene in pixel_folio pixel_scroll pixel_signature_ui pixel_signature_live_hud; do
     mkdir -p "$run/$scene-ledger"
     "$godot" --headless --path "$root/game" --script "$root/tests/$scene.gd" -- "$run/$scene-ledger" 2>&1 | tee "$run/$scene.log"
     if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/$scene.log"; then exit 1; fi
-    grep -Eq '^PIXEL (FOLIO|SCROLL) checks=[1-9][0-9]* failures=0$' "$run/$scene.log"
+    grep -Eq '^PIXEL (FOLIO|SCROLL|SIGNATURE UI|SIGNATURE LIVE) checks=[1-9][0-9]* failures=0$' "$run/$scene.log"
 done
 
 "$godot" --headless --path "$root/game" --script "$root/tests/terminal_linger.gd" 2>&1 | tee "$run/terminal-linger.log"

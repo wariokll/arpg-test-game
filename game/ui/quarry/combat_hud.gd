@@ -1,4 +1,5 @@
 extends RefCounted
+const Signature := preload("res://ui/quarry/signature_readout.gd")
 const S := preload("res://ui/quarry/skin.gd")
 const C := preload("res://core/combat/fixture_combat.gd")
 const InputAdapter := preload("res://ui/duel/duel_input.gd")
@@ -147,22 +148,26 @@ func sync(s: Dictionary, outward: bool) -> void:
 	for i in actions.size():
 		var id: String=actions[i]
 		var card: Dictionary=cards[i]
-		if card.id!=id:
+		var sig:=Signature.live(s,id)
+		var icon_id: String=sig.get("icon",id)
+		if card.id!=id or card.icon.get_meta("quarry_mark")!=icon_id:
 			card.id=id
-			card.icon.texture=S.icon(id)
-			card.icon.set_meta("quarry_mark",id)
-			card.name.text=DESC[id][0]
+			card.icon.texture=S.icon(icon_id)
+			card.icon.set_meta("quarry_mark",icon_id)
+			card.name.text=sig.get("name",DESC[id][0])
 		card.key.text=key_for(id,pad_mode)
 		card.frame.tooltip_text=detail(id,pad_mode)
+		if not sig.is_empty(): card.frame.tooltip_text+="\n"+str(sig.desc)
 		var remaining:=maxi(0,int(s[DESC[id][2]]) - (int(s.tick)+1))
 		if id!="dash": remaining=maxi(remaining,int(s.dash_until)-(int(s.tick)+1))
 		var status: String
 		if s.outcome!="running": status="—  Бой окончен"
+		elif not str(sig.get("status","")).is_empty(): status=sig.status
 		elif id=="mine" and s.mine_placed>=0: status="◆  Установлена"
 		elif remaining>0: status="◷  %.1f с" % (ceilf(float(remaining)*10.0/C.HZ)/10.0)
-		elif s.prev_action==DESC[id][3]: status="◇  Отпустите"
+		elif id!="light" and s.prev_action==DESC[id][3]: status="◇  Отпустите"
 		else: status="●  Готово"
 		card.ready.text=status
-		card.ready.add_theme_color_override("font_color",S.ICE if status=="●  Готово" else S.SOFT)
+		card.ready.add_theme_color_override("font_color",S.ICE if status=="●  Готово" or sig.get("strong",false) else S.SOFT)
 	instruction.text=("Ходьба: левый стик / крестовина   ·   Прицел: правый стик" if pad_mode else "Ходьба: WASD / стрелки   ·   Прицел: мышь")
 	if not outward: instruction.text+=("   ·   Start: повтор   ·   Back: смена" if pad_mode else "   ·   1 / 2: смена   ·   R: повтор")

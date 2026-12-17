@@ -18,3 +18,33 @@
 Задержка измерена вокруг подтверждения каждого из 240 тиков, с паузой до следующего интервала около 1/60 секунды. В одном облачном прогоне p50/p95/p99: 0,329/0,530/1,153 мс; максимум 1,616 мс, ни одного превышения 16,7 мс. В другом: 0,418/1,019/13,931 мс; максимум **18,281** мс, одно превышение бюджета. Это задержка для подтверждения записи, не FPS, и она может делить бюджет с Core и рендером. Нативный Windows/реальный диск, режим питания, FPS и влияние долгого профиля пока не проверены и остаются воротами, а не поводом пропускать подтверждение.
 
 Повтор в объединённом дереве с новым HUD и тренировочной сценой: p50/p95/p99 0,474/1,408/3,097 мс, максимум **27,003** мс, одно превышение 16,7 мс. Это дополнительное наблюдение, не целевой Windows и не допуск производительности. Одиночные выбросы нельзя скрывать усреднением; если они воспроизводятся на целевом устройстве, стратегия подтверждения или фиксированный бюджет презентации требуют отдельной проверки без ослабления сохранности.
+
+### Optional signature companion
+
+A fresh Coordinator launch with an authorized, selected compatible relic is
+stamped internally as `signature_stamp:{policy:"signature_geometry_v1"}`.
+Before adding it, dispatch checks the original historical and prior
+boss/threat-normalized command, then the exact already-stamped retry. Unknown
+client stamps are rejected. Historical launches, off-origin or unequipped
+items and neutral loadouts remain unstamped. Journal format, file replacement
+policy, legacy event bytes, and per-tick tape layout are unchanged. Older
+binaries do not understand new stamps: after a stamped launch, downgrade
+fails closed rather than silently restoring the battle without its signature.
+
+Authority revalidates the committed selected owned instances once per replayed
+launch, checks their catalogue-derived rules, and exposes at most one matching
+rule as `ticket.combat_rules={version:"signature_geometry_v1",ids:[rule]}`.
+Only that active case adds the version and normalized IDs to the challenge
+hash. The tape uses the existing challenge-seeded hash chain; all seven keys
+of each InputFrame and all settlement fields are unchanged. The resumed Duel
+and BattleProgress start from the same authoritative profile as the verifier.
+A synthetic client ticket, rule ID, snapshot, or outcome cannot grant gear or
+change the result. Numerical stats and HP upgrades are intentionally not part
+of this mechanism.
+
+`bash tests/expedition_signature_check.sh [mounted-pck] [previous-source]`
+verifies an actual SIGKILL and exact resumed prefix, next visible/accepted
+tick, immutable historical transcript, directional fan hit and authoritative
+terminal settlement. The optional previous checkout is the source tree
+before the signature launch stamp. A source/headless result is not native
+gameplay feedback or a balance certification.

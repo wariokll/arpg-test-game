@@ -2,6 +2,7 @@ extends RefCounted
 ## Single profile, local trusted private directory. Route log is the authority; the
 ## existing Meta checkpoint store is a verified projection, never a second truth.
 const A = preload("res://core/expedition/authority.gd")
+const S = preload("res://core/expedition/signature_policy.gd")
 const M = preload("res://core/meta/expedition.gd")
 const T = preload("res://core/meta/threat_policy.gd")
 const Progress = preload("res://core/expedition/battle_progress.gd")
@@ -91,6 +92,7 @@ func dispatch(command: Dictionary) -> Dictionary:
 	if command.get("kind") == "battle_open": return _bad("internal_battle_open")
 	if command.has("boss_rules"): return _bad("unexpected_boss_rules")
 	if command.has("threat_stamp"): return _bad("unexpected_threat_stamp")
+	if command.has(S.STAMP_KEY): return _bad("unexpected_signature_stamp")
 	if command.has("threat") and (command.get("kind") != "launch" or T.normalize(command.threat) < 0):
 		return _bad("invalid_requested_threat")
 	# Reject oversized frames before hashing or writing; snapshots are never inputs.
@@ -255,6 +257,15 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 			if tier == 1:
 				cmd["threat_stamp"] = {"policy":T.VERSION,"tier":1}
 			key = A.digest(cmd)
+			if not by_command.has(key):
+				# Prefer exact old canonical commands and exact already-stamped
+				# retries, regardless of inventory changed since that launch.
+				var proposed := cmd.duplicate(true)
+				proposed[S.STAMP_KEY] = S.stamp()
+				var candidate := A.digest(proposed)
+				if by_command.has(candidate) or A.wants_signature_stamp(_raw,s,cmd):
+					cmd = proposed
+					key = candidate
 
 	if by_command.has(key):
 		if not _typed_equal(by_command[key],cmd): return _bad("command_digest_conflict")

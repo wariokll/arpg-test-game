@@ -12,6 +12,8 @@ const ICE := Color("#79e7dc")
 const EMBER := Color("#ef765e")
 const MARKS := {
 	"light":["..........ow",".........oww","........owwo",".......owwo.","......owwo..",".....owwo...","..o.owwo....","..waooo.....","...awo......","..aw.wo.....",".ao...o.....","oo.........."],
+	"pulse":[".........oo.","........oaw.",".......oaww.","......oaww..",".....oiww...","....oiww....","...oiww.....","..oiww......",".oiww.......","owwo........","o...........","............"],
+	"fan":["oo........oo","oao......oao","owao....oawo",".owao..oawo.","..owaooawo..","...owaiwo...","....oaoo....",".....oo.....",".....ii.....","....oiio....",".....oo.....","............"],
 	"dash":["......oo....","....ooii....","...oiiwwo...","..ooiiwwo...",".....oiioo..","oo..oiioo...","iiooiio...oo","..oiwo..ooii",".oiwo..oiio.","oio...oio...","o.....oo....","............"],
 	"guard":["....oooo....","..ooaiiaoo..",".oaiiwwiiao.",".oaiiwwiiao.",".oaiiwwiiao.",".oaiiwwiiao.","..oaiwwiao..","..oaiwwiao..","...oaiiao...","....oaao....",".....oo.....","............"],
 	"mine":["....oo......","....owo.....",".....oao.oo.","..o...oaoao.",".oao..oaoo..","..oaoaaaaao.","...oawwwwao.","...oaawwaao.","..oaaoaaoaao",".oao.oao.oao","oo...oo...oo","............"],

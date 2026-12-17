@@ -35,12 +35,14 @@ for platform in Linux Windows; do
     grep -Eq 'World graph: [1-9][0-9]* assertions; .*failures=0$' "$run/$platform.world_graph.log"
     grep -Eq '^DUEL QUARRY PASS checks=[1-9][0-9]*$' "$run/$platform.duel_quarry.log"
     grep -Eq '^DUEL SIGNATURE ART PASS checks=[1-9][0-9]*$' "$run/$platform.duel_playable_signatures.log"
-    for scene in pixel_folio pixel_scroll terminal_linger; do
+    for scene in pixel_folio pixel_scroll pixel_signature_ui pixel_signature_live_hud terminal_linger; do
         mkdir -p "$run/$platform.$scene-ledger"
         (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/$scene.gd" -- "$run/$platform.$scene-ledger") 2>&1 | tee "$run/$platform.$scene.log"
     done
     grep -Eq '^PIXEL FOLIO checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel_folio.log"
     grep -Eq '^PIXEL SCROLL checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel_scroll.log"
+    grep -Eq '^PIXEL SIGNATURE UI checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel_signature_ui.log"
+    grep -Eq '^PIXEL SIGNATURE LIVE checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel_signature_live_hud.log"
     grep -Eq '^TERMINAL LINGER PASS checks=[1-9][0-9]*$' "$run/$platform.terminal_linger.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/skill_pair_lab.gd") 2>&1 | tee "$run/$platform.skill-pair-lab.log"
     grep -Eq '^SKILL PAIR LAB checks=[1-9][0-9]* failures=0$' "$run/$platform.skill-pair-lab.log"
@@ -49,6 +51,14 @@ for platform in Linux Windows; do
     done
     grep -Eq '^INTENT DRILLS checks=[1-9][0-9]* failures=0$' "$run/$platform.intent_drills.log"
     grep -Eq '^SKILL FRAME V2 checks=[1-9][0-9]* failures=0$' "$run/$platform.skill_frames_v2.log"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/expedition_signature_resolution.gd") 2>&1 | tee "$run/$platform.signature-resolution.log"
+    grep -Eq '^EXPEDITION SIGNATURE RESOLUTION PASS checks=[1-9][0-9]*$' "$run/$platform.signature-resolution.log"
+    GODOT_BIN="$godot" bash "$root/tests/expedition_signature_check.sh" "$pack"
+    mkdir -p "$run/$platform.resume-notice-ledger"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/battle_resume_notice.gd" -- "$run/$platform.resume-notice-ledger") 2>&1 | tee "$run/$platform.resume-notice.log"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/action_registry_v2.gd") 2>&1 | tee "$run/$platform.action-registry.log"
+    grep -Eq '^BATTLE RESUME NOTICE checks=[1-9][0-9]* failed=0$' "$run/$platform.resume-notice.log"
+    grep -Eq '^ACTION REGISTRY V2 checks=[1-9][0-9]* failures=0$' "$run/$platform.action-registry.log"
     mkdir -p "$run/$platform.host-ledger"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_challenge.gd") 2>&1 | tee "$run/$platform.challenge.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/host_expedition.gd" -- "$run/$platform.host-ledger") 2>&1 | tee "$run/$platform.host.log"

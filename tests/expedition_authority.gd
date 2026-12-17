@@ -20,8 +20,8 @@ func shape(v:Dictionary) -> bool:
 func enter(v:Dictionary,id:String) -> Dictionary:
 	return {"kind":"enter","from":v.node,"to":id,"run_id":v.run_id}
 
-func inputs(origin:String,context:String,win:bool) -> Array:
-	var s:=C.initial_state(origin,context)
+func inputs(origin:String,context:String,win:bool,rule_ids:Array=[],threat:int=0) -> Array:
+	var s:=C.initial_state(origin,context,threat,rule_ids)
 	var arr:=[]
 	while s.outcome=="running":
 		var t:int=s.tick+1
@@ -30,8 +30,16 @@ func inputs(origin:String,context:String,win:bool) -> Array:
 		if win:
 			if s.phase=="warning" and t==zone.from_tick: act=C.GUARD
 			elif t<s.riposte_until and (context!="quarry_boss" or s.phase!="active"): act=C.LIGHT
-		var ax := signi(s.enemy_x-s.x) if context=="quarry_boss" else 1
-		var ay := signi(s.enemy_y-s.y) if context=="quarry_boss" else 0
+		var ax := 1
+		var ay := 0
+		if context=="quarry_boss":
+			# Select the closest of the eight legal aim directions, as the
+			# actual adapter does. A narrow pulse cannot rely on naive sign.
+			var dx: int = s.enemy_x-s.x
+			var dy: int = s.enemy_y-s.y
+			var magnitude := maxi(absi(dx),absi(dy))
+			ax = signi(dx) if absi(dx)*10000 > magnitude*4142 else 0
+			ay = signi(dy) if absi(dy)*10000 > magnitude*4142 else 0
 		var f:={"tick":t,"actor_id":1,"move_x":0,"move_y":0,"aim_x":1 if ax==0 and ay==0 else ax,"aim_y":ay,"action_bits":act}
 		var r:=C.step(s,f)
 		if not r.ok: return []
@@ -42,7 +50,7 @@ func inputs(origin:String,context:String,win:bool) -> Array:
 
 func battle(v:Dictionary,win:bool) -> Dictionary:
 	return {"kind":"battle","node":v.node,"run_id":v.run_id,"challenge":v.challenge,
-		"frames":inputs(v.archetype,v.encounter,win)}
+		"frames":inputs(v.archetype,v.encounter,win,v.ticket.get("combat_rules",{}).get("ids",[]),v.ticket.get("threat",0))}
 
 func write_test_file(path: String, bytes: PackedByteArray):
 	var f:=FileAccess.open(path,FileAccess.WRITE)
