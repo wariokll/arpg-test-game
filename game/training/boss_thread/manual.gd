@@ -1,6 +1,8 @@
 extends Control
 ## Explicitly launched staged boss, using the existing encounter and view. No
 ## session, progress, settlement, save import, reward or exported result hook.
+signal route_finished
+signal route_aborted
 const B:=preload("res://training/expedition_v2_stage/boundary.gd")
 const T:=preload("res://training/boss_thread/thread_replay.gd")
 const D:=preload("res://training/boss_debt/debt_replay.gd")
@@ -8,6 +10,7 @@ const V:=preload("res://core/skills/skill_frames_v2.gd")
 const C:=preload("res://core/combat/fixture_combat.gd")
 const Arena:=preload("res://training/boss_thread/manual_arena.gd")
 const Buttons:=preload("res://training/boss_thread/manual_input.gd")
+const RouteView:=preload("res://training/expedition_v2_route/manual_stream_view.gd")
 const DT:=1.0/C.HZ
 const SCOPE := "ВРЕМЕННЫЙ СТЕНД  /  НЕ ОСНОВНОЙ ВЫЛЕТ"
 const SHARED_BINDINGS := "F / A: удар   ·   Пробел / B: рывок   ·   Esc / Start: пауза"
@@ -27,11 +30,18 @@ var _accum := 0.0
 var _paused := false
 var _origin:="trapper"
 var _adapter:GDScript
+var _route:RouteView
+var _ticket:Dictionary={}
+var _frontier:=""
+var _route_mode:=""
+var _room_name:=""
 var _origin_row:HBoxContainer
 var _origins:Dictionary={}
 var _title:Label
 var _hero:Label
+var _boss_label:Label
 var _menu_held := {}
+var _terminal_accept:Dictionary={}
 var _error := ""
 var _start: Button
 var _exit: Button
@@ -77,6 +87,7 @@ func _ready()->void:
 		life.add_child(side)
 		var name_label:=_label(side,"" if i==0 else "Сердце шлюза",14)
 		if i==0: _hero=name_label
+		else: _boss_label=name_label
 		var bar:=ProgressBar.new()
 		bar.show_percentage=false
 		bar.custom_minimum_size.y=8
@@ -154,11 +165,36 @@ func _select_origin(origin:String)->void:
 	_sync([])
 	_start.grab_focus()
 
+## Same UI and input for the route; it owns the tape, Lock and outcome.
+func open_route_attempt(authority:RouteView,ticket:Dictionary,room_name:String)->Dictionary:
+	if not _state.is_empty() or authority==null: return {"ok":false,"error":"desk_busy"}
+	var admitted:=authority.begin_stream(ticket)
+	if not admitted.ok: return admitted
+	var shown:=authority.present_battle(ticket)
+	if not shown.ok: return shown
+	if shown.stage.boss.outcome!="running": return {"ok":false,"error":"desk_attempt_terminal"}
+	_route=authority
+	_ticket=ticket.duplicate(true)
+	_frontier=shown.head
+	_route_mode=shown.mode
+	_room_name=room_name
+	_state=shown.stage
+	_adapter=_adapter_for(_ticket.origin) if _route_mode!="base" else null
+	_input_state=Buttons.new(null,_physical_blocked)
+	_input_state.configure_projection(_ticket.origin,_ticket.slots)
+	_effects=[]
+	_error=""
+	_accum=0.0
+	show()
+	_sync(shown.events)
+	_arena.grab_focus()
+	return {"ok":true}
+
 func _start_or_resume()->void:
 	if _paused and _error.is_empty():
 		_set_pause(false)
 		return
-	if not _state.is_empty(): return
+	if not _state.is_empty() or _route!=null: return
 	_adapter=_adapter_for(_origin)
 	_packet=_preview_packet(_origin)
 	if _packet.is_empty() or _adapter==null:
@@ -180,7 +216,22 @@ func _start_or_resume()->void:
 	_arena.grab_focus()
 
 func _discard()->void:
+	var used_route:=_route!=null
+	var finished:=false
+	if used_route and _state.boss.outcome!="running":
+		var resolved:=_route.close_stream(_ticket,_frontier)
+		if not resolved.ok:
+			_error="Итог боя не подтверждён: "+resolved.error
+			_sync([])
+			return
+		finished=true
 	_input_state.suspend()
+	_terminal_accept.clear()
+	_route=null
+	_ticket={}
+	_frontier=""
+	_route_mode=""
+	_room_name=""
 	_packet=[]
 	_lock=null
 	_adapter=null
@@ -192,7 +243,11 @@ func _discard()->void:
 	_accum=0.0
 	_input_state=Buttons.new(null,_physical_blocked)
 	_sync([])
-	_start.grab_focus()
+	if used_route:
+		hide()
+		if finished: route_finished.emit()
+		else: route_aborted.emit()
+	else: _start.grab_focus()
 
 func _set_pause(value:bool)->void:
 	_paused=value
@@ -203,13 +258,49 @@ func _set_pause(value:bool)->void:
 	else: _arena.grab_focus()
 
 func _live()->bool:
-	return not _state.is_empty() and _state.boss.outcome=="running" and not _paused and _error.is_empty()
+	return is_visible_in_tree() and not _state.is_empty() and _state.boss.outcome=="running" and not _paused and _error.is_empty()
 
 func _notification(what:int)->void:
 	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT and _live():
 		_set_pause(true)
 
+func route_pad_accept_blocked(device:int)->bool:
+	return _physical_blocked.has(Buttons.pad_binding(device,JOY_BUTTON_A))
+
+func observe_route_menu_button(ev:InputEventJoypadButton)->void:
+	# The parent owns A while the route screen is visible. Use the same
+	# physical latch so an interrupted UI press cannot become a combat press.
+	if not is_visible_in_tree() or not ev.pressed:
+		_input_state.accept_event(ev,false)
+
+func _route_terminal_pad(ev:InputEventJoypadButton)->bool:
+	if _route==null or _state.boss.outcome=="running": return false
+	if _exit!=get_viewport().gui_get_focus_owner() and not _terminal_accept.has(ev.device): return false
+	get_viewport().set_input_as_handled()
+	if ev.pressed:
+		if not route_pad_accept_blocked(ev.device):
+			_terminal_accept[ev.device]=true
+			_input_state.accept_event(ev,false)
+	else:
+		_input_state.accept_event(ev,false)
+		if _terminal_accept.erase(ev.device) and _exit.has_focus(): _discard()
+	return true
+
 func _input(ev:InputEvent)->void:
+	if not is_visible_in_tree():
+		# The parent, not the hidden arena, owns A presses in the route menu.
+		if ev is InputEventJoypadButton and ev.button_index==JOY_BUTTON_A and ev.pressed:
+			return
+		# A close on Start/Esc hides the arena before the matching release.
+		if ev is InputEventJoypadButton and not ev.pressed:
+			if ev.button_index==JOY_BUTTON_START: _menu_held.erase("j"+str(ev.device))
+			if ev.button_index==JOY_BUTTON_X: _menu_held.erase("origin"+str(ev.device))
+		if ev is InputEventKey and not ev.pressed and (ev.keycode==KEY_ESCAPE or ev.physical_keycode==KEY_ESCAPE):
+			_menu_held.erase("k")
+		_input_state.accept_event(ev,false)
+		return
+	if ev is InputEventJoypadButton and ev.button_index==JOY_BUTTON_A and _route_terminal_pad(ev):
+		return
 	if _state.is_empty() and ev is InputEventKey and ev.pressed and not ev.echo:
 		var key:int=ev.physical_keycode if ev.physical_keycode else ev.keycode
 		if key in [KEY_1,KEY_2]:
@@ -280,8 +371,17 @@ func advance_seconds(delta:float)->int:
 		var d:Dictionary=_state.boss
 		var pointer:Vector2=_arena.get_global_transform_with_canvas().affine_inverse()*_input_state.motion.mouse_at
 		var f:=_input_state.frame(_state,_arena.pointer_world_at(pointer,Vector2(d.x,d.y)))
-		var raw:=V.encode(f,_lock,f.tick,_state.pressed)
-		var next:Dictionary=_adapter.advance(_state,_lock,raw)
+		var raw:=PackedByteArray()
+		var next:Dictionary
+		if _route!=null:
+			var accepted:=_route.accept_controls(_ticket,_frontier,f)
+			if accepted.ok:
+				_frontier=accepted.head
+				next={"ok":true,"state":accepted.stage,"events":accepted.events,"effects":accepted.effects}
+			else: next=accepted
+		else:
+			raw=V.encode(f,_lock,f.tick,_state.pressed)
+			next=_adapter.advance(_state,_lock,raw)
 		if not next.ok:
 			_error="Бой остановлен: "+next.error
 			_sync([])
@@ -289,7 +389,7 @@ func advance_seconds(delta:float)->int:
 		if _adapter==T:
 			_arena.observe_thread_effect(_state,next.state,next.effects)
 		_state=next.state
-		_tape.append_array(raw)
+		if _route==null: _tape.append_array(raw)
 		_effects=next.effects
 		_sync(next.events)
 		count+=1
@@ -298,21 +398,24 @@ func advance_seconds(delta:float)->int:
 func _sync(events:Array)->void:
 	var open:=not _state.is_empty()
 	var terminal:bool=open and _state.boss.outcome!="running"
-	var origin:String=_lock.origin_id() if open else _origin
+	var origin:String=(_ticket.origin if _route!=null else _lock.origin_id()) if open else _origin
 	var kit:Dictionary=ORIGINS[origin]
-	_title.text="Сердце шлюза  /  "+kit.skill
+	var boss_title:String=("Часовой" if _ticket.encounter=="fixture" else "Страж разлома") if _route_mode=="base" else "Сердце шлюза"
+	_title.text=(_room_name+"  /  " if _route_mode=="base" else "Сердце шлюза  /  ")+(kit.name if _route_mode=="base" else kit.skill)
 	_hero.text=kit.name
+	_boss_label.text=boss_title
 	_origin_row.visible=not open
 	if not open:
 		for choice:String in _origins:
 			_origins[choice].set_pressed_no_signal(origin==choice)
 			_origins[choice].text=("●  " if origin==choice else "○  ")+ORIGINS[choice].name
-	_controls.text="WASD / левый стик: ходьба   ·   Q / RB: %s   ·   E / Y: %s\n%s" % [kit.short,kit.primary,SHARED_BINDINGS]
+	_controls.text=("WASD / левый стик: ходьба   ·   E / Y: %s\n%s" % [kit.primary,SHARED_BINDINGS] if _route_mode=="base"
+		else "WASD / левый стик: ходьба   ·   Q / RB: %s   ·   E / Y: %s\n%s" % [kit.short,kit.primary,SHARED_BINDINGS])
 	if not open: _controls.text="1 / 2 или X на геймпаде: выбор роли   ·   Enter / Start: вход"
 	_start.visible=not open or (_paused and _error.is_empty())
 	_start.text="Продолжить бой" if _paused else "Войти в бой"
 	_exit.visible=open
-	_exit.text="Вернуться к входу" if terminal else "Выйти из боя"
+	_exit.text=("К маршруту" if terminal else "Прервать пробный маршрут") if _route!=null else ("Вернуться к входу" if terminal else "Выйти из боя")
 	_pause.visible=_paused or not _error.is_empty()
 	_pause.text=_error if not _error.is_empty() else "Пауза  ·  Esc / Start или «Продолжить бой»"
 	if not open:
@@ -329,22 +432,26 @@ func _sync(events:Array)->void:
 	_boss.max_value=d.enemy_hp if d.tick==0 else _boss.max_value
 	_player.value=d.hp
 	_boss.value=d.enemy_hp
-	var phase:="II" if d.boss_phase==1 else "I"
+	var phase:String="ФАЗА II  ·  " if d.get("boss_phase",0)==1 else "ФАЗА I  ·  "
 	var move:String={"approach":"сближение","warning":"предупреждение","active":"удар","recover":"восстановление","relocate":"смена фазы"}.get(d.phase,d.phase)
 	var z:=C.hazard(d)
 	if z.get("behavior")=="lunge": move+=" / выпад"
 	elif z.get("shape")=="strip": move+=" / полоса"
 	if d.phase=="warning":
 		move+=" через %.1f с" % (ceilf(float(z.from_tick-d.tick)*10.0/C.HZ)/10.0)
-	_status.text="ФАЗА %s  ·  %s  ·  %s %d  /  Сердце %d" % [phase,move,kit.name,d.hp,d.enemy_hp]
-	var plan:Dictionary=_adapter.preview(_state)
-	if origin=="counter":
+	_status.text=("" if _route_mode=="base" else phase)+"%s  ·  %s %d  /  %s %d" % [move,kit.name,d.hp,boss_title,d.enemy_hp]
+	if _route_mode=="base":
 		_arena.set_thread_projection({}, {})
-		_sync_debt(plan,d)
+		_charge.text="Навык маршрута откроется у Сердца шлюза."
+		_thread.text="Контратака открыта" if d.tick<d.riposte_until else "Удары и движение не меняют профиль."
+	elif origin=="counter":
+		_arena.set_thread_projection({}, {})
+		_sync_debt(_adapter.preview(_state),d)
 	else:
-		_sync_thread(plan)
+		_sync_thread(_adapter.preview(_state))
 	if terminal:
-		_status.text={"victory":"Сердце шлюза повержено","death":"%s пал"%kit.name,"draw":"Бой завершён вничью"}.get(d.outcome,"Бой окончен")+"  ·  Наград нет"
+		if _route!=null: _input_state.suspend()
+		_status.text={"victory":"Бой выигран" if _route_mode=="base" else "Сердце шлюза повержено","death":"%s пал"%kit.name,"draw":"Бой завершён вничью"}.get(d.outcome,"Бой окончен")+"  ·  Наград нет"
 		if not _exit.has_focus(): _exit.grab_focus()
 
 func _sync_thread(plan:Dictionary)->void:

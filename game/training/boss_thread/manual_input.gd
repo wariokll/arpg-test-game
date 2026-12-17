@@ -24,17 +24,26 @@ static func slots_for(origin:String)->Array:
 
 func _init(lock:V.Lock=null, physical_blocked:Dictionary={})->void:
 	_blocked=physical_blocked
-	if lock==null or not KITS.has(lock.origin_id()): return
-	var kit:Dictionary=KITS[lock.origin_id()]
-	# Derive bindings from the accepted lock, not from the displayed button.
+	if lock==null: return
+	var slots:Array=[]
+	for i in range(V.SLOT_COUNT): slots.append(lock.skill_at(i))
+	configure_projection(lock.origin_id(),slots)
+
+func configure_projection(origin:String,slots:Array)->void:
+	# The route host passes a detached input hint, never its mutable Lock.
+	if not KITS.has(origin) or slots.size()!=V.SLOT_COUNT: return
+	var kit:Dictionary=KITS[origin]
 	for i in range(V.SLOT_COUNT):
-		var skill:=lock.skill_at(i)
+		var skill:Variant=slots[i]
 		if skill==kit.primary:
 			_key_slots[KEY_E]=V.FIRST_OPTIONAL+i
 			_pad_slots[JOY_BUTTON_Y]=V.FIRST_OPTIONAL+i
 		elif skill==kit.special:
 			_key_slots[KEY_Q]=V.FIRST_OPTIONAL+i
 			_pad_slots[JOY_BUTTON_RIGHT_SHOULDER]=V.FIRST_OPTIONAL+i
+
+static func pad_binding(device:int,id:int)->String:
+	return "j%d:%d"%[device,id]
 
 func suspend() -> void:
 	# Held before pause is NOT a new press afterward. Gate each involved
@@ -53,7 +62,7 @@ func accept_event(ev: InputEvent, live := true) -> void:
 	elif ev is InputEventJoypadButton:
 		var id:int=ev.button_index
 		if PAD_SHARED.has(id) or id in [JOY_BUTTON_Y,JOY_BUTTON_RIGHT_SHOULDER]:
-			_update("j%d:%d"%[ev.device,id],_pad_slots.get(id,V.NONE),ev.pressed,live)
+			_update(pad_binding(ev.device,id),_pad_slots.get(id,V.NONE),ev.pressed,live)
 	elif ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_LEFT:
 		_update("m%d:%d"%[ev.device,ev.button_index],V.SHARED_LIGHT,ev.pressed,live)
 
