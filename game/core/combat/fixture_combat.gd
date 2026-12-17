@@ -2,6 +2,9 @@ extends RefCounted
 ## Pure single-duel fixture reducer. The caller owns the clock and all I/O.
 ## Snapshot fields/tick boundaries and integration scope: see README.md here.
 
+const Elite := preload("res://core/combat/quarry_elite.gd")
+static var _elite_patterns := Elite.patterns()
+
 const HZ := 60
 const SCALE := 256
 const LIMIT := 2048
@@ -26,9 +29,25 @@ const MAX_EVENTS := 12
 # hit candidates: primary, one armed mine, one enemy strike, in that order.
 const MAX_HIT_CANDIDATES := 3
 
-static func initial_state(archetype: String) -> Dictionary:
-	if archetype not in ["counter", "trapper"]:
+const FIXTURE_PATTERN := {
+	"shape": "disk", "warning": TELEGRAPH, "active": ACTIVE, "recovery": RECOVERY,
+	"skill": "sentinel_slam", "damage": 6, "tags": ["area"],
+}
+
+static func initial_state(archetype: String, encounter: String = "fixture") -> Dictionary:
+	if archetype not in ["counter", "trapper"] or encounter not in ["fixture", "quarry_elite"]:
 		return {}
+	if encounter == "quarry_elite" and _elite_patterns.size() != Elite.CYCLE.size():
+		return {}
+	var result := _base_state(archetype)
+	if encounter == "quarry_elite":
+		result.encounter = encounter
+		result.pattern = 0
+		result.lane_along_y = true
+		result.enemy_hp = Elite.MAX_HP
+	return result
+
+static func _base_state(archetype: String) -> Dictionary:
 	return {
 		"schema": 1, "archetype": archetype, "tick": 0, "outcome": "running",
 		"x": 0, "y": 0, "hp": 12, "enemy_x": 960, "enemy_y": 0, "enemy_hp": 12,
@@ -88,8 +107,14 @@ static func _validate_frame(s: Dictionary, f: Variant) -> String:
 static func _valid_snapshot(s: Dictionary) -> bool:
 	if s.get("archetype") not in ["counter", "trapper"]:
 		return false
-	var expected := initial_state(s.archetype)
-	if s.size() != expected.size():
+	var expected := _base_state(s.archetype)
+	var elite := s.has("encounter")
+	if elite:
+		if s.encounter != "quarry_elite" or typeof(s.get("pattern")) != TYPE_INT \
+			or s.pattern < 0 or s.pattern >= _elite_patterns.size() \
+			or typeof(s.get("lane_along_y")) != TYPE_BOOL:
+			return false
+	if s.size() != expected.size() + (3 if elite else 0):
 		return false
 	for k: String in expected:
 		if typeof(s.get(k)) != typeof(expected[k]):
@@ -103,7 +128,7 @@ static func _valid_snapshot(s: Dictionary) -> bool:
 			return false
 	return s.schema == 1 and s.tick >= 0 and s.tick <= MAX_TICK \
 		and (s.tick != MAX_TICK or s.outcome != "running") \
-		and s.hp >= 0 and s.hp <= 12 and s.enemy_hp >= 0 and s.enemy_hp <= 12 \
+		and s.hp >= 0 and s.hp <= 12 and s.enemy_hp >= 0 and s.enemy_hp <= (Elite.MAX_HP if elite else 12) \
 		and s.prev_action in [0, LIGHT, DASH, GUARD, PLACE] \
 		and s.dash_x in [-92, -65, 0, 65, 92] and s.dash_y in [-92, -65, 0, 65, 92] \
 		and s.phase in ["approach", "warning", "active", "recover"] \
@@ -165,8 +190,12 @@ static func _input(s: Dictionary, f: Dictionary, e: Array) -> void:
 		s.mine_ready = t + 24
 		_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap"])
 
+static func _pattern(s: Dictionary) -> Dictionary:
+	return _elite_patterns[s.pattern] if s.has("encounter") else FIXTURE_PATTERN
+
 static func _enemy_motion(s: Dictionary, e: Array) -> void:
 	var t: int = s.tick
+	var p := _pattern(s)
 	if s.phase == "approach":
 		_towards(s, s.x, s.y, 24, 17)
 		if _inside(s.enemy_x, s.enemy_y, s.x, s.y, 160):
@@ -175,24 +204,45 @@ static func _enemy_motion(s: Dictionary, e: Array) -> void:
 			s.strike_x = s.x
 			s.strike_y = s.y
 			s.strike_spent = false
-			_emit(e, t, ENEMY, PLAYER, "warning", "sentinel_slam", "intent", 0, ["area"])
+			if p.shape == "strip":
+				# Commit the perpendicular to the dominant approach axis once.
+				s.lane_along_y = absi(s.enemy_x - s.x) >= absi(s.enemy_y - s.y)
+			_emit(e, t, ENEMY, PLAYER, "warning", p.skill, "intent", 0, p.tags.duplicate())
 			e.back()["zone"] = hazard(s)
-	elif s.phase == "warning" and t >= s.warn_tick + TELEGRAPH:
+	elif s.phase == "warning" and t >= s.warn_tick + p.warning:
 		s.phase = "active"
-		_emit(e, t, ENEMY, PLAYER, "active", "sentinel_slam", "open", 0, ["area"])
-	elif s.phase == "active" and t >= s.warn_tick + TELEGRAPH + ACTIVE:
+		_emit(e, t, ENEMY, PLAYER, "active", p.skill, "open", 0, p.tags.duplicate())
+	elif s.phase == "active" and t >= s.warn_tick + p.warning + p.active:
 		s.phase = "recover"
 	if s.phase == "recover":
 		_towards(s, 960, 0, 32, 23)
-		if t >= s.warn_tick + TELEGRAPH + ACTIVE + RECOVERY:
+		if t >= s.warn_tick + p.warning + p.active + p.recovery:
 			s.phase = "approach"
+			if s.has("encounter"):
+				s.pattern = (s.pattern + 1) % _elite_patterns.size()
 
-## A value copy of the exact simulation-space disk; no prediction or scene access.
+## A detached value copy of exact simulation geometry; interval [from, until).
 static func hazard(s: Dictionary) -> Dictionary:
-	if s.phase not in ["warning", "active"]:
+	if s.get("phase") not in ["warning", "active"]:
 		return {}
-	return {"shape": "disk", "x": s.strike_x, "y": s.strike_y, "radius": STRIKE_RADIUS,
-		"from_tick": s.warn_tick + TELEGRAPH, "until_tick": s.warn_tick + TELEGRAPH + ACTIVE}
+	var p := _pattern(s)
+	var z := {"shape": p.shape, "x": s.strike_x, "y": s.strike_y,
+		"from_tick": s.warn_tick + p.warning, "until_tick": s.warn_tick + p.warning + p.active}
+	if p.shape == "disk":
+		z.radius = STRIKE_RADIUS
+	else:
+		z.half_x = Elite.STRIP_SHORT if s.lane_along_y else Elite.STRIP_LONG
+		z.half_y = Elite.STRIP_LONG if s.lane_along_y else Elite.STRIP_SHORT
+	return z
+
+## Arena point containment for an authoritative zone from hazard()/warning.
+static func contains(zone: Dictionary, x: int, y: int) -> bool:
+	match zone.get("shape"):
+		"disk":
+			return _inside(x, y, zone.x, zone.y, zone.radius)
+		"strip":
+			return absi(x - zone.x) <= zone.half_x and absi(y - zone.y) <= zone.half_y
+	return false
 
 static func _enemy_damage(s: Dictionary, e: Array, source: int, skill: String, n: int, tags: Array) -> void:
 	var dealt := mini(n, s.enemy_hp)
@@ -222,7 +272,8 @@ static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: i
 		if entered:
 			s.mine_placed = -1
 			_enemy_damage(s, e, MINE, "mine", 6, ["trap", "prearmed"])
-	if s.enemy_hp > 0 and s.phase == "active" and not s.strike_spent and _inside(s.x, s.y, s.strike_x, s.strike_y, STRIKE_RADIUS):
+	if s.enemy_hp > 0 and s.phase == "active" and not s.strike_spent and contains(hazard(s), s.x, s.y):
+		var p := _pattern(s)
 		s.strike_spent = true
 		if t < s.dash_until:
 			_emit(e, t, PLAYER, ENEMY, "evade", "dash", "evaded", 0, ["defence"])
@@ -233,12 +284,12 @@ static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: i
 			s.light_ready = t + 1
 			_emit(e, t, PLAYER, ENEMY, "parry", "guard", "counter_window", 0, ["counter"])
 		else:
-			var dealt := mini(6, s.hp)
+			var dealt := mini(p.damage, s.hp)
 			s.hp -= dealt
-			_emit(e, t, ENEMY, PLAYER, "damage", "sentinel_slam", "hp_loss", dealt, ["area"])
+			_emit(e, t, ENEMY, PLAYER, "damage", p.skill, "hp_loss", dealt, p.tags.duplicate())
 
-static func replay(archetype: String, frames: Array) -> Dictionary:
-	var s := initial_state(archetype)
+static func replay(archetype: String, frames: Array, encounter: String = "fixture") -> Dictionary:
+	var s := initial_state(archetype, encounter)
 	var trace: Array = []
 	if s.is_empty() or frames.size() > MAX_TICK:
 		return {"ok": false, "state": s, "trace": trace, "error": "invalid_replay"}

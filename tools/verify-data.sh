@@ -7,3 +7,4 @@ if ! cmp -s "$root/data/items/catalog_v1.json" "$root/game/core/items/catalog_v1
     echo 'Stale item mirror; copy data/items/catalog_v1.json to game/core/items/catalog_v1.json after review.' >&2
     exit 1
 fi
+python3 "$root/tests/world_catalog.py"

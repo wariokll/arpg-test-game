@@ -2,6 +2,7 @@ extends SceneTree
 
 const Items := preload("res://core/items/items.gd")
 const Catalog := preload("res://core/items/item_catalog.gd")
+const LargeCatalog := preload("items_large_fixture.gd")
 var checks := 0
 var failures := 0
 var limits := {"relic_capacity":4,"soft_knee":10,"ceiling":12}
@@ -147,5 +148,84 @@ func _initialize() -> void:
 	corrupt.bases[0].base_stats.vitality = 6
 	invalid(corrupt,"mislabeled base-stat budget")
 	check(not Items.roll(raw,-1,"cache","echo_seal","run").ok and not Items.roll(raw,2,"","echo_seal","run").ok,"invalid run seed/drop id")
+	_activation_and_prepared(raw)
 	print("ITEMS ", "PASS" if failures == 0 else "FAIL", " checks=",checks," fixed_256_steady=",weighted_count)
 	quit(0 if failures == 0 else 1)
+
+func _activation_and_prepared(raw: Dictionary) -> void:
+	var prepared_result := Items.prepare_catalog(raw)
+	check(prepared_result.ok,"validated catalogue prepared")
+	if not prepared_result.ok:
+		return
+	var prepared: Variant = prepared_result.catalog
+	var old_batch: Array = []
+	var new_batch: Array = []
+	for i in 64:
+		var base_id: String = ["echo_seal","angle_lens","wayfarer_token","trail_staff"][i%4]
+		old_batch.append(Items.roll(raw,11*i,"golden_%d" % i,base_id,"provenance"))
+		new_batch.append(Items.roll_prepared(prepared,11*i,"golden_%d" % i,base_id,"provenance"))
+	check(old_batch == new_batch and JSON.stringify(new_batch).sha256_text() ==
+		"7620cc941ecde3e20ce5bd3a1552010ea878fda441c94143d44d2c9a99fd1ece",
+		"new/direct APIs preserve exact vector from 264437b (64 envelopes)")
+	var counter := from(raw,5,"contrast_a","echo_seal")
+	var trap := from(raw,5,"contrast_b","angle_lens")
+	var neutral := from(raw,5,"contrast_b","wayfarer_token")
+	var identity := Items.drop_identity(5,"contrast_b","run01")
+	check(trap.instance_id == neutral.instance_id and trap.instance_id == identity.instance_id and
+		trap.seed == identity.seed and trap.base_id != neutral.base_id,"reward identity is independent of which choice is selected")
+	check(Items.check_instance_prepared(prepared,trap).ok and Items.check_instance_prepared(prepared,neutral).ok,
+		"recipe validation alone does not establish choice or ownership")
+	var owned := {counter.instance_id:counter,neutral.instance_id:neutral}
+	var selection := {"relic_1":counter.instance_id,"relic_2":trap.instance_id}
+	var realized := Items.select_loadout_prepared(prepared,owned,selection,limits)
+	check(realized.ok and realized.equipped.relic_2.base_id == "wayfarer_token" and realized.rule_ids == ["counterpulse"],
+		"owned record, not caller or candidate, is authoritative for loadout")
+	var mixed := {"relic_1":counter,"relic_2":trap}
+	var no_room := Items.loadout_prepared(prepared,mixed,limits)
+	check(not no_room.ok and no_room.error == "capacity_exceeded" and no_room.required_capacity == 5 and no_room.activation_surcharge == 1,
+		"profile pair is not free at capacity 4")
+	var larger := limits.duplicate()
+	larger.relic_capacity = 5
+	var roomy := Items.loadout_prepared(prepared,mixed,larger)
+	check(roomy.ok and roomy.capacity_used == 5 and roomy.activation_surcharge == 1 and roomy.rule_ids == ["counterpulse","trap_fan"],
+		"profile pair possible with a real extra capacity at 5")
+	var neutral_pair := Items.loadout_prepared(prepared,{"relic_1":counter,"relic_2":neutral},limits)
+	check(neutral_pair.ok and neutral_pair.capacity_used == 4 and neutral_pair.activation_surcharge == 0 and
+		neutral_pair.raw_rating == roomy.raw_rating and neutral_pair.rating == roomy.rating and neutral_pair.base_stats == roomy.base_stats,
+		"neutral partner preserves stats at lower capacity")
+	check(Items.loadout_prepared(prepared,{"relic_2":counter,"relic_1":trap},larger).activation_surcharge == 1,
+		"activation cost is independent of slot ordering")
+	var clone := from(raw,5,"contrast_c","echo_seal")
+	var duplicates := Items.loadout_prepared(prepared,{"relic_1":counter,"relic_2":clone},limits)
+	check(duplicates.ok and duplicates.activation_surcharge == 0 and duplicates.rule_ids == ["counterpulse"],
+		"duplicate effect not stacked or surcharged")
+	var frozen_before := Items.roll_prepared(prepared,5,"contrast_a","echo_seal","run01")
+	var mutated := raw.duplicate(true)
+	var built := Items.prepare_catalog(mutated)
+	mutated.bases[0].tags.clear()
+	mutated.bases[0].base_stats.vitality = 999
+	mutated.affixes[0].weight = -1
+	check(built.ok and Items.roll_prepared(built.catalog,5,"contrast_a","echo_seal","run01") == frozen_before and
+		Items.loadout_prepared(built.catalog,{"relic_1":counter},limits) == Items.loadout(raw,{"relic_1":counter},limits),
+		"prepared payload has no input alias")
+	check(prepared._index.is_read_only() and prepared._index.bases.echo_seal.base_stats.is_read_only() and
+		prepared._index.pockets.echo_seal[0].is_read_only(),"prepared dictionaries/arrays are recursively read-only")
+	check(Items.roll_prepared({"ok":true},0,"cache","echo_seal","run").get("error") == "prepared_catalog_required" and
+		Items.check_instance_prepared(Catalog.Prepared.new(),counter).get("error") == "prepared_catalog_required" and
+		not Items.loadout_prepared(null,{},limits).ok and not Items.select_loadout_prepared({},owned,selection,limits).ok,
+		"raw and empty handles fail closed")
+	var maximum: Dictionary = LargeCatalog.populate(raw)
+	var result := Items.prepare_catalog(maximum)
+	check(result.ok,"128 bases and 128 affixes validate")
+	if result.ok:
+		var index: Dictionary = result.catalog._index
+		var entries := 0
+		for pair in index.pockets.values():
+			entries += pair[0].size() + pair[1].size()
+		check(entries == 128*128 and Items.roll_prepared(result.catalog,72,"upper","base_127","scope").ok,
+			"edge catalogue stores at most 16,384 eligibility references and remains usable")
+	maximum.affixes.append(maximum.affixes[0])
+	check(Items.prepare_catalog(maximum).get("error") == "catalog_affixes","129 affixes rejected at boundary")
+	maximum.affixes.pop_back()
+	maximum.bases.append(maximum.bases[0])
+	check(Items.prepare_catalog(maximum).get("error") == "catalog_bases","129 bases rejected at boundary")

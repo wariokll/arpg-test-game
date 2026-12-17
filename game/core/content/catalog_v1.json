@@ -178,6 +178,21 @@
       "threat_modifiers": []
     },
     {
+      "active_ticks": 4,
+      "id": "quarry_reaver_lane",
+      "recovery_ticks": 26,
+      "role": "duelist",
+      "schema": 1,
+      "shape": "strip",
+      "skill_id": "quarry_crosscut",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "telegraph_ticks": 24,
+      "threat_modifiers": []
+    },
+    {
       "active_ticks": 3,
       "id": "sentinel",
       "recovery_ticks": 26,
@@ -256,6 +271,22 @@
       "tags": [
         "area",
         "trap"
+      ]
+    },
+    {
+      "activation": "telegraph",
+      "consume_status_ids": [],
+      "cooldown_ticks": 54,
+      "cost": 0,
+      "effect_ids": [
+        "slam_impact"
+      ],
+      "id": "quarry_crosscut",
+      "schema": 1,
+      "shape": "strip",
+      "tags": [
+        "area",
+        "kinetic"
       ]
     },
     {

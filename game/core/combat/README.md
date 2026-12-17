@@ -65,3 +65,38 @@ Independent smoke: from repository root run
 Two scripted origins fight the same fixture. This does not establish a boss
 win-rate, visual readability, human game feel, performance budget, or feature
 acceptance.
+
+## Opt-in encounter: quarry elite
+
+`initial_state(origin, "quarry_elite")` and
+`replay(origin, frames, "quarry_elite")` opt into one 18-HP opponent alternating
+a disk slam and a crosscut. Calling these APIs without the option preserves the
+original fixture, including snapshot shape, exact timing and events. No changes
+to the training scene or other systems. The string is an encounter key, not a
+data-defined script. The narrow catalogue adapter accepts only the declared
+single, bounded damage operation and otherwise refuses this encounter.
+
+The adapter reads warning, active and recovery ticks, shape, matched skill and
+damage from the validated catalogue. The crosscut's longer axis is chosen
+perpendicular to the dominant approach axis at commitment (ties use world Y).
+As with the disk, the center never follows the player afterward. A warning
+already carries the same exact zone available from `hazard` during active ticks.
+Both versions share the same simulation order, physics, player input, and
+one-hit-per-pattern rule. Prototype world extents, sequence, and HP are constants
+in `quarry_elite.gd`; there is no custom code in the catalogue.
+
+Presentation and bot adapter: read `hazard(snapshot).shape`, not a generic
+"danger radius". A disk exposes `{x,y,radius}`; the new axis-aligned strip
+exposes `{x,y,half_x,half_y}`. Each includes half-open `[from_tick,until_tick)`.
+Strip corners are `(x ± half_x, y ± half_y)`; boundary points count as inside.
+Use both shape and phase to draw the warning before damage. Code that assumes
+a circle (including the fixture-only training scene) must not be used for this
+encounter without an adapter. `contains(zone,x,y)` is the authoritative
+point-versus-zone test; pass a zone created by the reducer.
+
+`godot --headless --path game --script "$PWD/tests/combat_elite.gd"` checks
+live phase traces, replay identity, exact geometry and the original critic's
+fixed positive-Y dodge plus held attack. This ablation beat the training
+fixture but loses to this elite; ordinary attacks still remove HP. It is one
+specific comparison, not proof of build balance, human readability, campaign
+duration, or that all possible basic-attack strategies lose.

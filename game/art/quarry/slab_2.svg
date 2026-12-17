@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="72" viewBox="0 0 120 72">
+<!-- No opaque canvas; top corners exactly (0,30), (60,0), (120,30), (60,60). -->
+<path fill="#19282e" d="m0 30 60 30 60-30v9L60 71 0 40Z"/>
+<path fill="#223339" d="m60 60 60-30v8l-18 10-2-3-3 6-13 6-1-2-4 5-19 10z"/>
+<path fill="#344246" d="m0 30 60-30 60 30-60 30z"/>
+<path fill="#2e4045" d="m4 30 55-27 56 27-54 27z"/>
+<path fill="#35464a" d="m13 28 17-9 10 1 11-8 6 2-13 9-14-1-12 8z"/>
+<path fill="#293941" d="m58 43 12-12 12-2 11-4 14 1-12 1-11 5-11 2-6 8z"/>
+<path fill="none" stroke="#50605c" stroke-width="1" d="m57 43 9-6 5-5 12-2 10-5"/>
+<path fill="none" stroke="#455359" stroke-width=".8" d="m2 30 58 29 57-28"/>
+<path fill="#203138" d="m28 44 4 2-1 5-3-1zm18 8 6 3-2 6-4-1z"/>
+</svg>

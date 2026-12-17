@@ -129,6 +129,22 @@
         "thread_snare"
       ],
       "consume_status_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "quarry_crosscut",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "activation": "telegraph",
+      "cost": 0,
+      "cooldown_ticks": 54,
+      "shape": "strip",
+      "effect_ids": [
+        "slam_impact"
+      ],
+      "consume_status_ids": []
     }
   ]
 }

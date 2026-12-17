@@ -30,6 +30,21 @@
       "recovery_ticks": 36,
       "skill_id": "thread_lane",
       "threat_modifiers": []
+    },
+    {
+      "schema": 1,
+      "id": "quarry_reaver_lane",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "role": "duelist",
+      "telegraph_ticks": 24,
+      "active_ticks": 4,
+      "recovery_ticks": 26,
+      "shape": "strip",
+      "skill_id": "quarry_crosscut",
+      "threat_modifiers": []
     }
   ]
 }

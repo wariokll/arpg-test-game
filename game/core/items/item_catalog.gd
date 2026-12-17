@@ -46,21 +46,38 @@ static func subset(xs: Array, ys: Array) -> bool:
 			return false
 	return true
 
-static func eligible(base: Dictionary, affix: Dictionary, pool: String, chosen: Array) -> bool:
-	if affix.pool != pool or not subset(affix.tags, base.tags):
-		return false
-	for previous in chosen:
-		if previous.id == affix.id or previous.excludes.has(affix.id) or affix.excludes.has(previous.id):
-			return false
-	return true
+# Internal typed handle. Its payload is sealed recursively at compile time.
+# This is not a security boundary for arbitrary code executing in the game.
+class Prepared extends RefCounted:
+	var _index: Dictionary = {}
 
-static func candidates(base: Dictionary, affixes: Dictionary, pool: String, chosen: Array) -> Array:
-	var ids: Array = []
-	for id in affixes:
-		if eligible(base, affixes[id], pool, chosen):
-			ids.append(id)
-	ids.sort()
-	return ids
+	func ready() -> bool:
+		return not _index.is_empty() and _index.is_read_only()
+
+static func prepare(raw: Variant) -> Dictionary:
+	var index := compile(raw)
+	if not index.ok:
+		return index
+	var snapshot := Prepared.new()
+	snapshot._index = index
+	return {"ok":true,"catalog":snapshot}
+
+static func _freeze(value: Variant) -> void:
+	if value is Dictionary:
+		for key in value:
+			_freeze(value[key])
+		value.make_read_only()
+	elif value is Array:
+		for child in value:
+			_freeze(child)
+		value.make_read_only()
+
+static func _pool_for(base: Dictionary, affixes: Dictionary, ids: Array) -> Array:
+	var result: Array = []
+	for id in ids:
+		if subset(affixes[id].tags,base.tags):
+			result.append(id)
+	return result
 
 static func valid_rule(rule: Variant, rules: Array) -> bool:
 	return rule is String and (rule == "" or rules.has(rule))
@@ -81,6 +98,9 @@ static func compile(raw: Variant) -> Dictionary:
 			return fail("catalog_" + key)
 	var bases := {}
 	var affixes := {}
+	var by_pool := {}
+	var conflicts := {}
+	var pockets := {}
 	for a in raw.affixes:
 		if not exact(a, ["id","pool","tags","axis","weight","min","max","excludes","rule_id"]):
 			return fail("affix_shape")
@@ -92,10 +112,19 @@ static func compile(raw: Variant) -> Dictionary:
 			return fail("affix_weight_or_range")
 		if not valid_rule(a.rule_id,raw.rules):
 			return fail("affix_rule")
-		affixes[a.id] = a
+		affixes[a.id] = a.duplicate(true)
+		if not by_pool.has(a.pool):
+			by_pool[a.pool] = []
+		by_pool[a.pool].append(a.id)
+		conflicts[a.id] = {}
+	for ids in by_pool.values():
+		ids.sort()
 	for a in raw.affixes:
-		if a.excludes.has(a.id) or not subset(a.excludes, affixes.keys()):
-			return fail("invalid_exclusion")
+		for other in a.excludes:
+			if other == a.id or not affixes.has(other):
+				return fail("invalid_exclusion")
+			conflicts[a.id][other] = true
+			conflicts[other][a.id] = true
 	for b in raw.bases:
 		if not exact(b,["id","slot","tags","budget","base_stats","capacity","rarity","level","pools","rule_id"]):
 			return fail("base_shape")
@@ -117,11 +146,25 @@ static func compile(raw: Variant) -> Dictionary:
 		var relic: bool = b.slot == "relic"
 		if not integer(b.capacity,1 if relic else 0,100 if relic else 0):
 			return fail("base_capacity")
-		var first := candidates(b, affixes, b.pools[0], [])
-		if first.is_empty():
+		var first := _pool_for(b,affixes,by_pool.get(b.pools[0],[]))
+		var second := _pool_for(b,affixes,by_pool.get(b.pools[1],[]))
+		if first.is_empty() or second.is_empty():
 			return fail("unfillable_pool")
 		for first_id in first:
-			if candidates(b, affixes, b.pools[1], [affixes[first_id]]).is_empty():
+			var blocked: Dictionary = conflicts[first_id]
+			if blocked.size() < second.size():
+				continue
+			var has_successor := false
+			for second_id in second:
+				if not blocked.has(second_id):
+					has_successor = true
+					break
+			if not has_successor:
 				return fail("unfillable_pool")
-		bases[b.id] = b
-	return {"ok":true,"bases":bases,"affixes":affixes}
+		bases[b.id] = b.duplicate(true)
+		pockets[b.id] = [first,second]
+	# At most 128 bases × 128 eligible affix references, not the
+	# Cartesian product of ordered pools per base.
+	var index := {"ok":true,"bases":bases,"affixes":affixes,"pockets":pockets,"conflicts":conflicts}
+	_freeze(index)
+	return index

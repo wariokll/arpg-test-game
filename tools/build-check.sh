@@ -21,6 +21,16 @@ for platform in Linux Windows; do
     grep -Fxq 'PACK ITEMS PASS' "$run/$platform.items.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_smoke.gd") 2>&1 | tee "$run/$platform.duel.log"
     grep -Eq '^DUEL PLAYABLE PASS checks=[1-9][0-9]* ' "$run/$platform.duel.log"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/art_quarry.gd") 2>&1 | tee "$run/$platform.art.log"
+    grep -Eq '^quarry checks=[1-9][0-9]* failures=0$' "$run/$platform.art.log"
+    for scenario in combat_elite world_graph duel_quarry; do
+        extra=()
+        if [[ $scenario == world_graph ]]; then extra=(-- "$root/data/world/sluice_v1.json"); fi
+        (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/$scenario.gd" "${extra[@]}") 2>&1 | tee "$run/$platform.$scenario.log"
+    done
+    grep -Eq '^ELITE PASS checks=[1-9][0-9]*$' "$run/$platform.combat_elite.log"
+    grep -Eq 'World graph: [1-9][0-9]* assertions; .*failures=0$' "$run/$platform.world_graph.log"
+    grep -Eq '^DUEL QUARRY PASS checks=[1-9][0-9]*$' "$run/$platform.duel_quarry.log"
 done
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/"*.log; then exit 1; fi
 echo 'PACK SMOKE PASS (Linux/Windows PCK; no native executable tested)'

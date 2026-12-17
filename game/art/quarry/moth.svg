@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="112" viewBox="0 0 100 112">
+<ellipse cx="51" cy="99" rx="23" ry="5" fill="#141e24" opacity=".72"/>
+<!-- Wire moth: hovering upright spindle and torn vanes; empty air under spine. -->
+<path fill="#19222c" stroke="#141e27" stroke-width="2.6" d="M48 43 33 31 14 9 13 24 20 47 31 56 16 58 9 68 29 65 41 63 46 55 47 71 53 89 59 64 58 56 69 64 88 60 82 55 66 50 75 42 90 13 79 17 65 26 55 42 55 30 63 15 53 25 48 38 42 26 35 24Z"/>
+<path fill="#53646b" d="m16 14 15 20 17 14-9 4-14-8zM59 44l9-16 17-11-12 24-10 8z"/>
+<path fill="#96988a" d="m18 20 15 19 12 8-16-6-7-8zM66 33l16-13-12 16-8 9z"/>
+<path fill="#374c57" d="m23 43 12 5 9 7-11-2zM61 49l13-6-10 9zM26 57l18-3-11 8-18 4zM60 54l8-1 14 6-12 1z"/>
+<path fill="#b6a58c" d="m13 66 14-8 11-1-12 5zM65 54l12 2 7 4-12-2z"/>
+<path fill="#827b77" d="m47 40 5-8 5 8-2 10 3 10-6 20-4-14 2-11-5-8z"/>
+<path fill="#ead1a0" d="m49 44 4-4 3 5-4 6-3-2zM51 55l5-3-3 12z"/>
+<path fill="none" stroke="#9eaa99" stroke-width="1.5" d="m46 47-6 16-9 9m26-21 7 10 7 8M49 73l-6 11-8 4m19-14 3 9 5 3"/>
+<path fill="#758078" d="m52 86 2 5-2 3-2-4z"/>
+</svg>
