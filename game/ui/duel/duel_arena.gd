@@ -386,6 +386,14 @@ func _travel_ops(player: Vector2) -> Array:
 			ops.append(F.line_cmd(PackedVector2Array([behind.lerp(leading,0.4)+Vector2(0,4),leading+Vector2(0,4)]),tint,2.0))
 	return ops
 
+## Optional screen-space presentation layer. Production arenas add nothing;
+## passed operations are the actual enemy signals about to be drawn.
+func _below_enemy_signals(_signal_ops: Array, _lunge_ops: Array) -> Array:
+	return []
+
+func _draw_extra_op(_op: Dictionary) -> void:
+	pass
+
 func art_commands() -> Array:
 	var ops: Array = []
 	if art_enabled:
@@ -410,10 +418,12 @@ func art_commands() -> Array:
 		var points: PackedVector2Array = danger.outline.duplicate()
 		points.remove_at(points.size()-1) # F adds closure; the exact projection supplies the corners.
 		signal_ops = F.commands(points,F.Phase.WINDUP if danger.mode=="warning" else F.Phase.ACTIVE)
-		if not signal_ops.is_empty():
-			ops.append(signal_ops[0])
-			if danger.mode=="active":
-				ops.append_array(signal_ops.slice(3)) # Hatching stays on the ground.
+	var lunge_ops := _lunge_marker(danger.zone) if not danger.is_empty() else []
+	ops.append_array(_below_enemy_signals(signal_ops,lunge_ops))
+	if not signal_ops.is_empty():
+		ops.append(signal_ops[0])
+		if danger.mode=="active":
+			ops.append_array(signal_ops.slice(3)) # Hatching stays on the ground.
 	var enemy := screen_point(Vector2(snapshot.enemy_x,snapshot.enemy_y))
 	if player.y <= enemy.y:
 		ops.append_array(_actor_ops(player,false))
@@ -429,8 +439,7 @@ func art_commands() -> Array:
 	var above := mini(3,signal_ops.size()) if danger.get("mode")=="active" else signal_ops.size()
 	for i in range(1,above):
 		ops.append(signal_ops[i])
-	if not danger.is_empty():
-		ops.append_array(_lunge_marker(danger.zone))
+	ops.append_array(lunge_ops)
 	return ops
 
 func _draw() -> void:
@@ -439,3 +448,4 @@ func _draw() -> void:
 			"sprite": draw_texture_rect(pixel_texture(op.key),op.rect,false,op.color)
 			"fill": draw_colored_polygon(op.points,op.color)
 			"line": draw_polyline(op.points,op.color,op.width,not art_enabled)
+			_: _draw_extra_op(op)

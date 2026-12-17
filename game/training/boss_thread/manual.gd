@@ -5,7 +5,7 @@ const B:=preload("res://training/expedition_v2_stage/boundary.gd")
 const T:=preload("res://training/boss_thread/thread_replay.gd")
 const V:=preload("res://core/skills/skill_frames_v2.gd")
 const C:=preload("res://core/combat/fixture_combat.gd")
-const Arena:=preload("res://ui/duel/duel_arena.gd")
+const Arena:=preload("res://training/boss_thread/manual_arena.gd")
 const Buttons:=preload("res://training/boss_thread/manual_input.gd")
 const DT:=1.0/C.HZ
 const SCOPE := "ВРЕМЕННЫЙ СТЕНД  /  НЕ ОСНОВНОЙ ВЫЛЕТ"
@@ -27,7 +27,7 @@ var _charge: Label
 var _thread: Label
 var _pause: Label
 var _controls: Label
-var _arena: Control
+var _arena: Arena
 var _player: ProgressBar
 var _boss: ProgressBar
 
@@ -64,6 +64,7 @@ func _ready()->void:
 	_arena.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	_arena.custom_minimum_size.y=225
 	_arena.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_arena.focus_mode=Control.FOCUS_ALL
 	col.add_child(_arena)
 	_charge=_label(col,"",17,Color("#84d8cf"))
 	_thread=_label(col,"",17)
@@ -74,6 +75,10 @@ func _ready()->void:
 	col.add_child(row)
 	_start=_button(row,"Войти в бой",_start_or_resume)
 	_exit=_button(row,"Выйти из боя",_discard)
+	var reduced:=CheckButton.new()
+	reduced.text="Снизить эффекты"
+	reduced.toggled.connect(_arena.set_reduced_effects)
+	row.add_child(reduced)
 	_sync([])
 	_start.grab_focus()
 
@@ -133,7 +138,7 @@ func _start_or_resume()->void:
 	_tape.clear()
 	_input_state=Buttons.new()
 	_sync([])
-	_start.release_focus()
+	_arena.grab_focus()
 
 func _discard()->void:
 	_packet=[]
@@ -154,7 +159,7 @@ func _set_pause(value:bool)->void:
 	if value: _input_state.suspend()
 	_sync([])
 	if value: _start.grab_focus()
-	else: _start.release_focus()
+	else: _arena.grab_focus()
 
 func _live()->bool:
 	return not _state.is_empty() and _state.boss.outcome=="running" and not _paused and _error.is_empty()
@@ -182,7 +187,28 @@ func _input(ev:InputEvent)->void:
 	if not _live():
 		if _paused: _input_state.accept_event(ev,false)
 		return
-	if ev is InputEventMouseButton and ev.pressed and not _arena.get_global_rect().has_point(ev.position): return
+	# Button releases must reach the physical adapter even if focus moved
+	# into the UI after a gameplay press. They cannot enqueue another action.
+	if _is_button_release(ev):
+		_input_state.accept_event(ev)
+	elif ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_LEFT and ev.pressed and _arena.get_global_rect().has_point(ev.position):
+		_arena.grab_focus()
+
+static func _is_button_release(ev:InputEvent)->bool:
+	return (ev is InputEventKey or ev is InputEventJoypadButton or ev is InputEventMouseButton) and not ev.is_pressed()
+
+func _unhandled_input(ev:InputEvent)->void:
+	# Give the focused GUI first refusal on presses, including configurable
+	# ui_accept mappings. In particular Space must not also queue V2 Dash.
+	if not _live() or _is_button_release(ev): return
+	if ev is InputEventMouseButton and not _arena.get_global_rect().has_point(ev.position): return
+	var focus:=get_viewport().gui_get_focus_owner()
+	# Some Godot controls recognize a press without consuming propagation
+	# (e.g. CheckButton activates on release). Do not infer ownership solely
+	# from reaching _unhandled_input; consult the same configured UI action.
+	if focus is BaseButton and is_ancestor_of(focus) and ev.is_action_pressed(&"ui_accept",true):
+		_input_state.accept_event(ev,false)
+		return
 	_input_state.accept_event(ev)
 
 func _physics_process(delta:float)->void:
@@ -203,6 +229,7 @@ func advance_seconds(delta:float)->int:
 			_error="Бой остановлен: "+next.error
 			_sync([])
 			break
+		_arena.observe_thread_effect(_state,next.state,next.effects)
 		_state=next.state
 		_tape.append_array(raw)
 		_effects=next.effects
@@ -220,6 +247,7 @@ func _sync(events:Array)->void:
 	_pause.visible=_paused or not _error.is_empty()
 	_pause.text=_error if not _error.is_empty() else "Пауза  ·  Esc / Start или «Продолжить бой»"
 	if not open:
+		_arena.set_thread_projection({}, {})
 		_arena.observe_snapshot({},[])
 		_status.text="Изолированная встреча. Прогресс, трофеи и профиль не изменятся."
 		_charge.text="Комплект Ловчего: мина, Возвратная нить, удар и рывок."
@@ -240,6 +268,7 @@ func _sync(events:Array)->void:
 		move+=" через %.1f с" % (ceilf(float(z.from_tick-d.tick)*10.0/C.HZ)/10.0)
 	_status.text="ФАЗА %s  ·  %s  ·  Ловчий %d  /  Сердце %d" % [phase,move,d.hp,d.enemy_hp]
 	var plan:=T.preview(_state)
+	_arena.set_thread_projection(_state,plan)
 	_charge.text="Заряд нити: %d / %d   ·   Якорь стоит %d" % [_state.energy,T.Charge,T.Cost]
 	var reason:String={"ready":"Готово","terminal":"Бой окончен","active_dash":"Недоступно во время рывка",
 		"recast_wait":"Якорь закрепляется","cooldown":"Перезарядка","no_charge":"Не хватает заряда"}.get(plan.reason,"Недоступно")
