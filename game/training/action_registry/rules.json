@@ -11,6 +11,8 @@
     "shoulder_vault": {"cost":2,"cooldown":42,"reach":215,"landing":138,"diagonal":98},
     "retract_mine": {"cost":3,"cooldown":45,"minimum":96,"reach":430},
     "ward_post": {"cost":2,"cooldown":68,"reach":72,"diagonal":51,"half_width":72,"duration":75},
-    "slip_knot": {"cost":2,"cooldown":60,"reach":168,"diagonal":119,"half_width":84,"step":144,"step_diagonal":102,"duration":75}
+    "slip_knot": {"cost":2,"cooldown":60,"reach":168,"diagonal":119,"half_width":84,"step":144,"step_diagonal":102,"duration":75},
+    "bind_plate": {"cost":2,"cooldown":65,"reach":225,"duration":90,"hold":10},
+    "exposed_fuse": {"cost":3,"cooldown":82,"reach":216,"diagonal":153,"sight":420,"contact":112,"warm":8,"duration":80,"fallback":144,"fallback_diagonal":102,"fallback_time":20,"cover_x":480,"cover_y":128,"cover_radius":36}
   }
 }

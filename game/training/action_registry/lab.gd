@@ -9,7 +9,8 @@ const LOADOUT:={"counter":["guard","shove","stone_debt","break_stride"],"trapper
 const LABELS:={"guard":"Парирование","shove":"Сдвиг","stone_debt":"Долг","break_stride":"Перехват",
 	"mine":"Мина","return_thread":"Нить","false_trail":"След","draw_snare":"Растяжка",
 	"shoulder_vault":"Плечевой прыжок","retract_mine":"Перетяжка мины",
-	"ward_post":"Заслон","slip_knot":"Скользящий узел"}
+	"ward_post":"Заслон","slip_knot":"Скользящий узел",
+	"bind_plate":"Стяжка брони","exposed_fuse":"Открытый запал"}
 var arena:=Arena.new()
 var header:=HBoxContainer.new()
 var bar:=Label.new()
@@ -72,6 +73,28 @@ class Markers extends Control:
 			var mid:Vector2=scene.arena.screen_point(center)
 			draw_line(scene.arena.screen_point(center-half),scene.arena.screen_point(center+half),tint,4 if marker=="ward" else 2)
 			draw_line(mid,scene.arena.screen_point(center+head*75),tint,2)
+		if not state.plate.is_empty():
+			var foe:=R._enemy(state.duel)
+			var p:=at(foe)
+			draw_arc(p,10,0,TAU,10,amber,2)
+			draw_line(p,at(foe+state.plate.facing*80),amber,2)
+		if not state.fuse.is_empty() or not state.fallback.is_empty():
+			var rule:Dictionary=R.RULES.data.skills.exposed_fuse
+			var screen:=Vector2i(int(rule.cover_x),int(rule.cover_y))
+			var contour:=PackedVector2Array()
+			for i in range(24):
+				var u:=Vector2.from_angle(TAU*float(i)/24.0)
+				contour.append(scene.arena.screen_point(Vector2(screen)+u*float(rule.cover_radius)))
+			draw_colored_polygon(contour,Color("263a44"))
+		if not state.fuse.is_empty():
+			var f:Dictionary=state.fuse
+			var p:=at(f.center)
+			draw_arc(p,8,0,TAU,12,amber,2)
+			draw_arc(p,11,0,TAU*minf(1.0,float(f.warm)/float(R.RULES.data.skills.exposed_fuse.warm)),12,cyan,2)
+			draw_dashed_line(p,at(f.detour),cyan,1,6)
+		if not state.fallback.is_empty():
+			var q:=at(state.fallback.at)
+			draw_rect(Rect2(q-Vector2(4,4),Vector2(8,8)),cyan,false,2)
 		if not state.intercept.is_empty():
 			var p:Dictionary=state.intercept
 			var axis:Vector2=Vector2(p.aim).normalized()
@@ -321,5 +344,7 @@ func _redraw(events:Array)->void:
 	var effect:Dictionary={"pushed":"Оттеснение","anchor":"Нить закреплена","recall":"Возврат к метке","debt_bank":"Контрудар отложен","debt_spend":"Подход задержан","decoy":"След оставлен","decoy_lure":"Часовой ударил по следу",
 		"stride_windup":"Подготовка перехвата","stride_intercept":"Подход перехвачен","stride_miss":"Перехват не достал","snare_line":"Растяжка поставлена","snare_trip":"Растяжка сработала","vault":"Прыжок за спину","vault_miss":"Нельзя перепрыгнуть сейчас",
 		"mine_rearmed":"Мина смещена и взводится заново","retract_miss":"Мина вне досягаемости перетяжки",
-		"ward_placed":"Заслон установлен","ward_block":"Заслон принял удар","slip_tied":"Узел завязан","slip_side":"Узел перенёс вбок"}
+		"ward_placed":"Заслон установлен","ward_block":"Заслон принял удар","slip_tied":"Узел завязан","slip_side":"Узел перенёс вбок",
+		"plate_bound":"Стяжка зацепилась за боковую пластину","plate_miss":"Нужен открытый фланг","plate_turn":"Стяжка задержала разворот",
+		"fuse_laid":"Запал оставлен на пути","fuse_detour":"Часовой ушёл к запасной точке","fuse_broken":"Часовой погасил невзведённый запал","fallback_reached":"Запасная точка пройдена"}
 	feedback.text=effect.get(latest,"Приём недоступен" if latest.ends_with("_unavailable") else "")

@@ -41,13 +41,14 @@ static func build(origin: String, pad: bool, effects: Object = null) -> Control:
 	if is_instance_valid(effects):
 		sheet.effects_button=Button.new()
 		sheet.effects_button.text=effects.caption()
-		sheet.effects_button.tooltip_text=effects.TIP
+		sheet.effects_button.tooltip_text=effects.hint()
 		sheet.effects_button.custom_minimum_size.y=44
 		S.button(sheet.effects_button)
 		col.add_child(sheet.effects_button)
 		sheet.effects_button.pressed.connect(func():
 			effects.toggle()
-			sheet.effects_button.text=effects.caption())
+			sheet.effects_button.text=effects.caption()
+			sheet.effects_button.tooltip_text=effects.hint())
 		for pair in [[sheet.effects_button,sheet.resume_button],[sheet.resume_button,sheet.effects_button]]:
 			var a: Button=pair[0]
 			var b: Button=pair[1]

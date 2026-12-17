@@ -37,3 +37,16 @@ The main game still has four active player actions. The isolated registry has te
 - **Скользящий узел (Ловчий):** spend 2 charge on a short one-way line. A normal movement across its outward side triggers one perpendicular displacement (144 world units for cardinal aim); it does not affect an opponent, a player's dash, or an already chosen attack target. The line and displacement direction are visible. It may carry the player out of a locked disk or make a bad approach worse by moving them back inside. No immunity or auto-defense.
 
 Both can be selected into a draft slot with controller A and still require the menu's explicit new-round confirmation. Cues are drawn from the registry’s point, width and direction. The deterministic probe exercises actual damage, ward priority behind a successful guard, a late/reverse panel failure, a slip that avoids 6 damage and another that causes 6 damage, unchanged warning geometry and byte-equivalent replay. There are ten additional V2 training effects and four live selectable actions; the next six table candidates remain design only.
+
+## Two more domain exercises, not selectable in the current codec
+
+- **Стяжка брони (Страж):** spend 2 charge while the enemy recovers and an aimed close flank is exposed. With the earlier attack bearing pinned, a subsequent *approach* turn outside the original 90° arc can delay ten motion ticks. It does not force the enemy to turn, change its position, cancel a current telegraph or make damage. A frontal cast during windup pays and does nothing; even a successful attachment gives no benefit when the enemy stays on its original bearing. A ring and bearing line are prepared to indicate the restriction if the slot becomes selectable.
+- **Открытый запал (Ловчий):** spend 3 charge on a directed visible point. It needs eight continuous visible approach ticks within range before contact; sight is a deterministic segment test against a small cover circle in the isolated arena. Once a moving foe reaches a warmed point, it physically detours to the previewed reserve point, with no teleport, damage or existing warning retarget. A point placed too late is broken on contact and produces the original pursuit trace. There is also a marked cover circle and a warmup indicator.
+
+The current experimental codec allowlist does not include either ID. They are **isolated tested rules, not playable slots**. Keep the denominator at ten selectable extra V2 training effects and four live actions. Neither ability is in V1 or the expedition. Four other planned actions are still paper only: Frontal Brace, Unburden, Rig Cut, Cross Bearing.
+
+After editor import, run isolated domain tests with:
+
+    godot --headless --path game --script ../tests/action_registry_plate_fuse.gd
+
+This mode starts the real fixture, tests the paid domain effect directly in the training registry, then observes the actual movement/timing/damage. It does not mint a slot or claim gamepad/replay acceptance. A separate mode (add two dashes then --bound) is prepared for the owner of the V2 boundary: it must fail with no new allowlist, and after independent authorization it must exercise actual menu acceptance, RB and the V2 recorded replay. The current patch intentionally does not change the codec.

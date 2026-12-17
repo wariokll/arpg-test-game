@@ -37,6 +37,12 @@ grep -Eq '^ACTION REGISTRY V2 checks=[1-9][0-9]* failures=0$' "$run/action-regis
 "$godot" --headless --path "$root/game" --script "$root/tests/replay_dispatcher_proto.gd" 2>&1 | tee "$run/replay-dispatcher.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/replay-dispatcher.log"; then exit 1; fi
 grep -Eq '^REPLAY DISPATCHER PASS checks=[1-9][0-9]*$' "$run/replay-dispatcher.log"
+for case in action_registry_plate_fuse action_registry_defense_exercises; do
+    "$godot" --headless --path "$root/game" --script "$root/tests/$case.gd" 2>&1 | tee "$run/$case.log"
+    if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/$case.log"; then exit 1; fi
+done
+grep -Eq '^PLATE FUSE ISOLATED checks=[1-9][0-9]* failures=0$' "$run/action_registry_plate_fuse.log"
+grep -Eq '^DEFENSE EXERCISES checks=[1-9][0-9]* failures=0$' "$run/action_registry_defense_exercises.log"
 GODOT_BIN="$godot" bash "$root/tests/items_check.sh"
 bash "$root/tools/verify-data.sh"
 GODOT_BIN="$godot" bash "$root/tools/validator/test.sh"
@@ -98,7 +104,21 @@ mkdir -p "$run/visual-effects-ledger"
 "$godot" --headless --path "$root/game" --script "$root/tests/visual_effects.gd" -- "$run/visual-effects-ledger" 2>&1 | tee "$run/visual-effects.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/visual-effects.log"; then exit 1; fi
 grep -Eq '^VISUAL EFFECTS checks=[1-9][0-9]* failures=0$' "$run/visual-effects.log"
+# Independent app profile, not a gameplay ledger supplied to the test host.
+prefs_root="$run/visual-preferences-app-data"
+mkdir -p "$prefs_root"
+for phase in write read broken; do
+    ARPG_PREF_TEST_ROOT="$prefs_root" XDG_DATA_HOME="$prefs_root" \
+        "$godot" --headless --path "$root/game" --script "$root/tests/visual_preferences.gd" -- "$phase" 2>&1 | tee "$run/visual-prefs-$phase.log"
+    if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/visual-prefs-$phase.log"; then exit 1; fi
+    grep -Eq "^VISUAL PREFS $phase checks=[1-9][0-9]* failures=0$" "$run/visual-prefs-$phase.log"
+done
 
+
+mkdir -p "$run/fan-drill-ledger"
+"$godot" --headless --path "$root/game" --script "$root/tests/fan_drill.gd" -- "$run/fan-drill-ledger" 2>&1 | tee "$run/fan-drill.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/fan-drill.log"; then exit 1; fi
+grep -Eq '^FAN DRILL checks=[1-9][0-9]* failures=0$' "$run/fan-drill.log"
 
 "$godot" --headless --path "$root/game" --script "$root/tests/terminal_linger.gd" 2>&1 | tee "$run/terminal-linger.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/terminal-linger.log"; then exit 1; fi

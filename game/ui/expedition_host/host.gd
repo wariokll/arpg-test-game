@@ -4,6 +4,7 @@ const Coordinator := preload("res://core/expedition/coordinator.gd")
 const Items := preload("res://core/items/item_resource.gd")
 const Desk := preload("res://ui/hub/hub.tscn")
 const Duel := preload("res://ui/duel/duel.tscn")
+const FanPractice := preload("res://training/fan_drill/drill.tscn")
 
 # Tests supply their own empty private directory before the node enters the tree.
 var data_dir_override := ""
@@ -11,6 +12,7 @@ var session := Coordinator.new()
 var visual_effects := preload("res://ui/quarry/visual_effects.gd").new()
 var desk: Control
 var active_duel: Control
+var _fan_practice: Control
 var last_submission := {}
 const TERMINAL_HOLD_SECONDS := 0.4
 var _retired_duel: Control
@@ -39,12 +41,34 @@ func _ready() -> void:
 	if not opened.get("ok",false):
 		_show_problem(ResumeNotice.describe(str(opened.get("error","unknown")),true) + "\nПапка профиля: " + dir)
 		return
+	# Tests that override the journal directory never touch real preferences.
+	if data_dir_override.is_empty():
+		visual_effects.load_user_preferences()
 	visual_effects.changed.connect(_on_visual_effects_changed)
 	desk = Desk.instantiate()
 	desk.visual_effects = visual_effects
+	desk.fan_practice_available = true
 	add_child(desk)
 	desk.bind_session(session)
 	desk.combat_requested.connect(_open_duel)
+	desk.fan_practice_requested.connect(_open_fan_practice)
+
+func _open_fan_practice() -> void:
+	if is_instance_valid(_fan_practice) or is_instance_valid(active_duel) or _retired_duel_id!=0 or not desk.is_visible_in_tree() or desk._stage!="hub":
+		return
+	_fan_practice=FanPractice.instantiate()
+	_fan_practice.close_requested.connect(_close_fan_practice)
+	desk.hide()
+	add_child(_fan_practice)
+	_fan_practice.set_reduced_effects(visual_effects.reduced)
+
+func _close_fan_practice() -> void:
+	if not is_instance_valid(_fan_practice): return
+	_fan_practice.hide()
+	_fan_practice.queue_free()
+	_fan_practice=null
+	desk.show()
+	desk.restore_focus()
 
 func _show_problem(message: String) -> void:
 	var status := Label.new()

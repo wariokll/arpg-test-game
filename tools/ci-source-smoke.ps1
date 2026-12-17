@@ -84,6 +84,25 @@ foreach ($mode in 'raw','pack') {
         $uiLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode $case")).FullName.Replace('\','/')
         Probe "$mode-$case" ($project + @('--script',(Join-Path $repo "tests/$case.gd"),'--',$uiLedger)) '^PIXEL (HUD|FOLIO|SCROLL|SIGNATURE UI|SIGNATURE LIVE) checks=[1-9][0-9]* failures=0$'
     }
+    $fanLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode fan drill")).FullName.Replace('\','/')
+    Probe "$mode-fan-drill" ($project + @('--script',(Join-Path $repo 'tests/fan_drill.gd'),'--',$fanLedger)) '^FAN DRILL checks=[1-9][0-9]* failures=0$'
     $effectsLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode effects")).FullName.Replace('\','/')
     Probe "$mode-visual-effects" ($project + @('--script',(Join-Path $repo 'tests/visual_effects.gd'),'--',$effectsLedger)) '^VISUAL EFFECTS checks=[1-9][0-9]* failures=0$'
+    # Use distinct app-data for this pair of independent profile launches;
+    # neither settings nor their test artifacts belong to a supplied ledger.
+    $prefsRoot=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode preferences profile")).FullName
+    $oldAppData=$childEnv.APPDATA
+    $oldXdgData=$childEnv.XDG_DATA_HOME
+    try {
+        $childEnv.APPDATA=$prefsRoot
+        $childEnv.XDG_DATA_HOME=$prefsRoot
+        $childEnv.ARPG_PREF_TEST_ROOT=$prefsRoot
+        foreach ($prefsPhase in 'write','read','broken') {
+            Probe "$mode-visual-prefs-$prefsPhase" ($project + @('--script',(Join-Path $repo 'tests/visual_preferences.gd'),'--',$prefsPhase)) "^VISUAL PREFS $prefsPhase checks=[1-9][0-9]* failures=0$"
+        }
+    } finally {
+        $childEnv.APPDATA=$oldAppData
+        $childEnv.XDG_DATA_HOME=$oldXdgData
+        $childEnv.Remove('ARPG_PREF_TEST_ROOT')
+    }
 }

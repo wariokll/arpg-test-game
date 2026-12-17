@@ -42,9 +42,12 @@ device, framerate or native rendering checks.
 
 ## Reduced flashes and particles
 In the camp or while paused, **Вспышки и частицы** switches between the normal
-art and a quieter mode for this app session. It is reachable with keyboard,
-mouse and controller; no preference data is written to the expedition journal
-or accessed while loading a save. Normal is the default.
+art and a quieter mode. It is reachable with keyboard, mouse and controller.
+The option is stored in a separate app settings file, `user://visual_preferences.cfg`,
+outside every gameplay save directory. A missing, unreadable or damaged option
+falls back to normal. If a change cannot be saved, it still takes effect until
+the app closes, and the control shows that it applies only to this session.
+Hosts with a supplied test ledger never access this preference file.
 
 Quiet mode removes only the decorative dash trace and the multiframe damage
 sparks. A confirmed enemy hit shows two small brackets; confirmed player
@@ -60,3 +63,19 @@ also drives the reducer through both confirmed damage directions, real
 misses, dash, and warning and active disk/strip attacks. Raw Arena art
 command capture compared against the pre-option base matched identically in
 all 468 sample frames at the standard setting (fixed boss and elite routes).
+
+
+### Preference storage and recovery
+The preference reader is bounded (64 KiB), accepts complete UTF-8 assignments,
+and uses the most recent `reduced_effects=true|false` line. The writer only
+appends a complete assignment; unrelated keys, comments and formatting are not
+rewritten. A private settings lock serializes writers without truncating or
+replacing the file. A torn/malformed file, a stale lock, or a full/read-only path
+does not block startup or cause automatic repair; the journal is never in
+scope. This is a lightweight user preference, not part of gameplay receipts
+and not a power-loss durability guarantee.
+
+`tests/visual_preferences.gd` runs in independently isolated app data. Separately
+started write and read processes play and persist a real battle and compare
+all gameplay files while changing the setting; a third process checks a
+malformed preference, denied write, and exact preservation of unrelated keys.

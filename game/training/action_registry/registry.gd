@@ -30,7 +30,7 @@ static func initial(origin:String, lock:V.Lock)->Dictionary:
 	var core:=C.initial_state(origin)
 	if core.is_empty(): return {}
 	return {"duel":core,"stamp_sha":lock.digest(),"pressed":0,"energy":int(RULES.data.energy.maximum),
-		"ready":{},"anchor":{},"debt":false,"hold":0,"decoy":{},"intercept":{},"snare":{},"ward":{},"slip":{}}
+		"ready":{},"anchor":{},"debt":false,"hold":0,"decoy":{},"intercept":{},"snare":{},"ward":{},"slip":{},"plate":{},"fuse":{},"fallback":{}}
 
 static func _actor(s:Dictionary)->Vector2i:
 	return Vector2i(s.x,s.y)
@@ -65,7 +65,7 @@ static func _actions(s:Dictionary,result:Array,t:int)->void:
 		s.anchor={}
 		s.ready["return_thread"]=t+int(rules.return_thread.cooldown)
 		result.append("anchor_expired")
-	for key in ["decoy","snare","ward","slip"]:
+	for key in ["decoy","snare","ward","slip","plate","fuse","fallback"]:
 		if not s[key].is_empty() and t>=s[key].expires:
 			s[key]={}
 			result.append(key+"_expired")
@@ -78,7 +78,7 @@ static func preview(s:Dictionary,skill:String,aim:Vector2i)->Dictionary:
 	var mode:="start"
 	var payable:=true
 	var can:=t>=int(s.ready.get(skill,0))
-	var needs_aim:=skill in ["shove","false_trail","break_stride","draw_snare","shoulder_vault","ward_post","slip_knot"]
+	var needs_aim:=skill in ["shove","false_trail","break_stride","draw_snare","shoulder_vault","ward_post","slip_knot","bind_plate","exposed_fuse"]
 	if needs_aim and aim==Vector2i.ZERO: can=false
 	var out:Dictionary={"id":skill,"mode":mode,"tick":t,"cooldown_until":int(s.ready.get(skill,0)),
 		"energy":s.energy,"shape":"point","from":_actor(d),"to":_actor(d)}
@@ -140,6 +140,20 @@ static func preview(s:Dictionary,skill:String,aim:Vector2i)->Dictionary:
 			out.aim=aim
 			out.half_width=int(r.half_width)
 			if not is_ward: out.step_dir=Vector2i(-aim.y,aim.x)
+		"bind_plate":
+			can=can and s.plate.is_empty()
+			var from_foe:=_actor(d)-_enemy(d)
+			var facing:=_axis_to(Vector2i(d.strike_x,d.strike_y)-_enemy(d))
+			out.shape="turn_brace"
+			out.to=_enemy(d)
+			out.facing=facing
+			out.contact=d.warn_tick>=0 and d.phase=="recover" and _aimed(-from_foe,aim,int(r.reach)) and _turns(from_foe,facing)
+		"exposed_fuse":
+			can=can and s.fuse.is_empty() and s.fallback.is_empty()
+			out.shape="sight_fuse"
+			out.to=_offset(_actor(d),aim,int(r.reach),int(r.diagonal))
+			out.aim=aim
+			out.detour=_offset(out.to,Vector2i(-aim.y,aim.x),int(r.fallback),int(r.fallback_diagonal))
 	out.cost=int(r.cost) if payable else 0
 	out.mode=mode
 	out.usable=can and s.energy>=out.cost and d.outcome=="running" and t>=d.dash_until
@@ -219,6 +233,17 @@ static func _perform(s:Dictionary,shape:Dictionary,result:Array,t:int)->void:
 			s.slip={"center":shape.to,"aim":shape.aim,"expires":t+int(r.duration),"step_dir":shape.step_dir}
 			result.append("slip_tied")
 
+		"bind_plate":
+			s.ready["bind_plate"]=t+int(r.cooldown)
+			if shape.contact:
+				s.plate={"facing":shape.facing,"expires":t+int(r.duration)}
+				result.append("plate_bound")
+			else: result.append("plate_miss")
+		"exposed_fuse":
+			s.ready["exposed_fuse"]=t+int(r.cooldown)
+			s.fuse={"center":shape.to,"aim":shape.aim,"detour":shape.detour,"expires":t+int(r.duration),"warm":0}
+			result.append("fuse_laid")
+
 static func advance(old:Dictionary,lock:V.Lock,raw:Variant)->Dictionary:
 	if old.is_empty() or lock==null or old.stamp_sha!=lock.digest():
 		return {"ok":false,"error":"wrong_lock","state":old,"events":[],"effects":[]}
@@ -272,8 +297,64 @@ static func _covered(s:Dictionary,z:Dictionary)->bool:
 	return (C.contains(area,z.x,z.y) and crosses_outward(_actor(z),_enemy(z),post.center,post.aim,
 		int(RULES.data.skills.ward_post.half_width)))
 
+static func _axis_to(delta:Vector2i)->Vector2i:
+	if delta==Vector2i.ZERO: return Vector2i.ZERO
+	return Vector2i(signi(delta.x),0) if absi(delta.x)>=absi(delta.y) else Vector2i(0,signi(delta.y))
+
+static func _turns(delta:Vector2i,facing:Vector2i)->bool:
+	return (delta!=Vector2i.ZERO and facing!=Vector2i.ZERO
+		and (_dot(delta,facing)<=0 or absi(_cross(facing,delta))>_dot(delta,facing)))
+
+## Training screen only: test the sight segment against the marked circular occluder.
+static func fuse_visible(from:Vector2i,to:Vector2i)->bool:
+	var rule:Dictionary=RULES.data.skills.exposed_fuse
+	var c:=Vector2i(int(rule.cover_x),int(rule.cover_y))
+	var v:=to-from
+	var cover:=c-from
+	var len2:=v.length_squared()
+	var radius2:=int(rule.cover_radius)*int(rule.cover_radius)
+	if len2==0: return cover.length_squared()>radius2
+	var p:=_dot(cover,v)
+	if p<=0: return cover.length_squared()>radius2
+	if p>=len2: return (c-to).length_squared()>radius2
+	var cross:=_cross(v,cover)
+	return cross*cross>radius2*len2
+
+## Both hooks affect only new approach movement; warnings and active/recovery stay in Core.
+static func _turn_hook(s:Dictionary,z:Dictionary,effects:Array)->bool:
+	if z.phase!="approach" or s.plate.is_empty(): return false
+	if not _turns(_actor(z)-_enemy(z),s.plate.facing): return false
+	s.plate={}
+	s.hold=maxi(s.hold,z.tick+int(RULES.data.skills.bind_plate.hold))
+	effects.append("plate_turn")
+	return true
+
+static func _fuse_move(s:Dictionary,z:Dictionary,effects:Array)->bool:
+	if z.phase!="approach": return false
+	if not s.fuse.is_empty():
+		var f:Dictionary=s.fuse
+		var r:Dictionary=RULES.data.skills.exposed_fuse
+		var foe:=_enemy(z)
+		var d:Vector2i=foe-f.center
+		var in_sight:bool=d.length_squared()<=int(r.sight)*int(r.sight) and _dot(d,f.aim)>=0 and fuse_visible(foe,f.center)
+		f.warm=(f.warm+1 if in_sight else 0)
+		if d.length_squared()<=int(r.contact)*int(r.contact):
+			if f.warm>=int(r.warm):
+				s.fallback={"at":f.detour,"expires":z.tick+int(r.fallback_time)}
+				effects.append("fuse_detour")
+			else: effects.append("fuse_broken")
+			s.fuse={}
+	if s.fallback.is_empty(): return false
+	var at:Vector2i=s.fallback.at
+	C._towards(z,at.x,at.y,24,17)
+	if _enemy(z)==at:
+		s.fallback={}
+		effects.append("fallback_reached")
+	return true
+
 static func _core_step(s:Dictionary,d:Dictionary,input:Dictionary,effects:Array,freeze:bool)->Dictionary:
-	if not freeze and s.slip.is_empty() and s.ward.is_empty(): return C.step(d,input)
+	if not freeze and s.slip.is_empty() and s.ward.is_empty() and s.plate.is_empty() and s.fuse.is_empty() and s.fallback.is_empty():
+		return C.step(d,input)
 	# Exact Core phase order. Only these isolated pre-hit hooks may alter it;
 	# normal fixture turns still call the original reducer directly.
 	if not C._valid_snapshot(d) or d.outcome!="running": return {"ok":false,"error":"fixture_state"}
@@ -284,7 +365,8 @@ static func _core_step(s:Dictionary,d:Dictionary,input:Dictionary,effects:Array,
 	z.tick=input.tick
 	C._input(z,input,events)
 	_slip_step(s,z,_actor(d),effects)
-	if not freeze: C._enemy_motion(z,events)
+	if not freeze and not _turn_hook(s,z,effects) and not _fuse_move(s,z,effects):
+		C._enemy_motion(z,events)
 	var covered:=_covered(s,z)
 	if covered: z.strike_spent=true # the protected sector cannot become a real injury
 	C._hits(z,input,events,d.enemy_x,d.enemy_y)

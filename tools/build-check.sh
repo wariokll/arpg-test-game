@@ -64,6 +64,20 @@ for platform in Linux Windows; do
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/replay_dispatcher_proto.gd") 2>&1 | tee "$run/$platform.replay-dispatcher.log"
     grep -Eq '^VISUAL EFFECTS checks=[1-9][0-9]* failures=0$' "$run/$platform.visual-effects.log"
     grep -Eq '^REPLAY DISPATCHER PASS checks=[1-9][0-9]*$' "$run/$platform.replay-dispatcher.log"
+    for case in action_registry_plate_fuse action_registry_defense_exercises; do
+        (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/$case.gd") 2>&1 | tee "$run/$platform.$case.log"
+    done
+    grep -Eq '^PLATE FUSE ISOLATED checks=[1-9][0-9]* failures=0$' "$run/$platform.action_registry_plate_fuse.log"
+    grep -Eq '^DEFENSE EXERCISES checks=[1-9][0-9]* failures=0$' "$run/$platform.action_registry_defense_exercises.log"
+    prefs_root="$run/$platform.preferences"
+    mkdir -p "$prefs_root"
+    for phase in write read broken; do
+        (cd -- "$run"; ARPG_PREF_TEST_ROOT="$prefs_root" XDG_DATA_HOME="$prefs_root" "$godot" --headless --main-pack "$pack" --script "$root/tests/visual_preferences.gd" -- "$phase") 2>&1 | tee "$run/$platform.visual-prefs-$phase.log"
+        grep -Eq "^VISUAL PREFS $phase checks=[1-9][0-9]* failures=0$" "$run/$platform.visual-prefs-$phase.log"
+    done
+    mkdir -p "$run/$platform.fan-drill-ledger"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/fan_drill.gd" -- "$run/$platform.fan-drill-ledger") 2>&1 | tee "$run/$platform.fan-drill.log"
+    grep -Eq '^FAN DRILL checks=[1-9][0-9]* failures=0$' "$run/$platform.fan-drill.log"
     mkdir -p "$run/$platform.host-ledger"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_challenge.gd") 2>&1 | tee "$run/$platform.challenge.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/host_expedition.gd" -- "$run/$platform.host-ledger") 2>&1 | tee "$run/$platform.host.log"

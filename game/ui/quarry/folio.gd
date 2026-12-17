@@ -34,6 +34,7 @@ static func action_icon(id: String) -> String:
 	if id.begins_with("item_") or id.begins_with("equip_") or id.begins_with("slot_") or id=="gear": return "relic"
 	if id=="insurance" or id=="accept": return "latch"
 	if id=="fight": return "light"
+	if id=="fan_practice": return "fan"
 	return ""
 
 static func item_stats(item: Dictionary) -> Dictionary:

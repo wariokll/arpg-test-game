@@ -31,3 +31,29 @@ No live Authority, WAL, journal, ticket, Duel or training input handler
 calls this prototype. The fixture training registry and live V1 rules are
 unchanged. Promotion requires a separately reviewed and explicitly versioned
 authority path; this code does not propose a V2 migration for existing saves.
+
+## External compatibility matrix
+
+`bash tests/replay_dispatcher_matrix.sh [optional-mounted-pack]` archives the
+pinned pre-router **tree** `d5b48e7d3efc11256cde26a1c4a710e14bfd0573` (default
+locally named by commit `f89116c`). If history was rebased, pass
+`REPLAY_LEGACY_REF` pointing to the same tree. A prior Godot process writes
+32 fixture recordings and hashes of its complete native outcomes, including
+accepted prefixes on malformed streams. The current reader first verifies
+the whole independent artifact SHA-256, reconstructs the recording from
+declared chunks in order, and checks the exact response bytes against those
+hashes. It also checks the separately recorded accepted prefix length, error
+and terminal status, and rejects an appended byte under the old artifact hash.
+
+The table covers both archetypes, fixture/elite/boss V1, both boss threat
+tiers and legacy frame shape even with an active signature, as well as binary
+training presses/holds/releases crossing transport chunk boundaries. Fault
+vectors include lost/swapped chunks, V1/V2 splice records, detached suffixes,
+an attempt to continue a terminal battle, unsupported version, inner
+version/ordinal/edge mismatches and a self-hashed forged lock. The 18 accepted
+and 14 rejected cases are deterministic protocol evidence, not gameplay or
+balance statistics. Chunk metadata here is private evidence transport; it
+does not add a streaming or journal API and must not be used to resume a
+partially accepted gameplay recording.
+
+После расширения учебного manifest контроль использует два отдельных процесса writer. Для старого дерева весь V1 сравнивается по полным байтам, а каждый старый V2 с другим закреплённым manifest явно получает `protocol_lock` без чтения кадров. Текущий V2 сравнивается с отдельным прямым writer на том же текущем manifest; в обеих группах проверяются границы частей и замена байта. Это совместимость принятой версии, не обещание воспроизводить любой когда-либо существовавший учебный черновик. Для `tests/replay_dispatcher_matrix.sh` нужен архивируемый публичный `e9d2fed` в истории локального Git или `REPLAY_LEGACY_REF` с точно тем же деревом. Текущий checkout должен быть зафиксирован; изменение game/data без commit отклоняется.
