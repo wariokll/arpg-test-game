@@ -1,0 +1,8 @@
+.godot/
+.import/
+*.import
+*.translation
+export_credentials.cfg
+.DS_Store
+build/*
+!build/.gitkeep
