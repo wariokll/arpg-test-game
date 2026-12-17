@@ -39,3 +39,24 @@ a real minted and owned item through the desk, launches, opens the exact
 authority-issued ticket, and verifies the instrument panel and first mine.
 Both run on source and mounted PCK in their CI gates; these are not physical
 device, framerate or native rendering checks.
+
+## Reduced flashes and particles
+In the camp or while paused, **Вспышки и частицы** switches between the normal
+art and a quieter mode for this app session. It is reachable with keyboard,
+mouse and controller; no preference data is written to the expedition journal
+or accessed while loading a save. Normal is the default.
+
+Quiet mode removes only the decorative dash trace and the multiframe damage
+sparks. A confirmed enemy hit shows two small brackets; confirmed player
+damage shows an X. Both have a steady muted, contrast-backed outline until
+the same normal expiration tick. No color distinction is required to tell
+those markers apart. The actor poses, all enemy warning rims, hatching,
+timing, arrow directions, mine and pulse cues, input and game data are not
+changed. This is a reduced-effects option, not a medical safety guarantee.
+
+`tests/visual_effects.gd` runs the real controller focus routes and checks the
+unchanged authoritative snapshot/ticket/on-disk prefix after a toggle. It
+also drives the reducer through both confirmed damage directions, real
+misses, dash, and warning and active disk/strip attacks. Raw Arena art
+command capture compared against the pre-option base matched identically in
+all 468 sample frames at the standard setting (fixed boss and elite routes).

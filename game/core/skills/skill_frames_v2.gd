@@ -24,8 +24,8 @@ const ORIGIN_WHITELIST := {
 	"trapper": ["mine","return_thread","false_trail"],
 }
 const REGISTRY_WHITELIST := {
-	"counter": ["guard","shove","stone_debt","break_stride"],
-	"trapper": ["mine","return_thread","false_trail","draw_snare"],
+	"counter": ["guard","shove","stone_debt","break_stride","shoulder_vault","ward_post"],
+	"trapper": ["mine","return_thread","false_trail","draw_snare","retract_mine","slip_knot"],
 }
 const DOMAIN := "arpg/skill-loadout/v2\n"
 
@@ -171,7 +171,7 @@ static func parse(wire:Variant, lock:Lock, expected_tick:int, previous_pressed:i
 			if slot!=NONE or previous_pressed!=NONE: return _fail("edge")
 		PRESS:
 			if slot==NONE or previous_pressed!=NONE: return _fail("edge")
-			var requires_aim:=skill in ["light","dash","shove","false_trail","break_stride","draw_snare"] or (skill=="mine" and lock.ruleset_id()==REGISTRY_RULESET)
+			var requires_aim:=skill in ["light","dash","shove","false_trail","break_stride","draw_snare","shoulder_vault","ward_post","slip_knot"] or (skill=="mine" and lock.ruleset_id()==REGISTRY_RULESET)
 			if requires_aim and wire.aim_x==0 and wire.aim_y==0:
 				return _fail("missing_aim")
 			next_pressed=slot

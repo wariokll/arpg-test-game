@@ -2,26 +2,26 @@
 
 ## Honest denominator
 
-Target for the vertical slice: ~20 independently selectable actions across two origins: **two common + nine for each origin**. This implies two common + up to four class actions actually equipped in a fight, not twenty buttons, and no counting follow-ups, enemies, numerical variants, or inactive entries. Today the live count is four: light, dash, guard, mine. Two others are training-scene prototypes, two more have only executable design drills. There are **zero** new accepted campaign actions below.
+Target for the vertical slice: ~20 independently selectable actions across two origins: **two common + nine for each origin**. This implies two common + up to four class actions actually equipped in a fight, not twenty buttons, and no counting follow-ups, enemies, numerical variants, or inactive entries. Today the live count is four: light, dash, guard, mine. Ten additional effects now operate in the V2 training range. Six other candidates remain design only. There are **zero** new accepted campaign actions below.
 
 | ID / action | Status | Distinct lever, or baseline role | Scenario in which to deliberately skip it |
 |---|---|---|---|
 | Common: light | Live | Immediate short-arc contact, spends no specialty | Opponent out of reach; action commitment misses the parry window |
 | Common: dash | Live | Short timed evasion and displacement | Destination lies in the *next* threat lane or crosses a safe position |
 | Страж: guard | Live | Timed defense can open follow-up | An avoidable disk is already far away; wasting readiness loses a better later parry |
-| Страж: shove | Training scene | Spend earned charge on actual opponent displacement | Contact would secure lethal damage or the opponent already locked an attack |
-| Страж: stone_debt | Design drill | Bank an unspent riposte for the next pursuit stop | Immediate riposte would finish the fight; committed windows are untouched |
+| Страж: shove | V2 range | Spend earned charge on actual opponent displacement | Contact would secure lethal damage or the opponent already locked an attack |
+| Страж: stone_debt | V2 range | Bank an unspent riposte for the next pursuit stop | Immediate riposte would finish the fight; committed windows are untouched |
 | Страж: bulwark_oath | Proposal | Hold a facing brace that trades movement for absorbing a limited frontal projectile; unlike parry no riposte | An area or flanking attack bypasses the held facing; dash would exit |
-| Страж: break_stride | Proposal | Commit to a delayed short intercept that only interrupts an opponent moving *toward* the line at release | Opponent holds position or walls force a side angle; an immediate normal strike connects |
+| Страж: break_stride | V2 range | Commit to a delayed short intercept that only interrupts an opponent moving *toward* the line at release | Opponent holds position or walls force a side angle; an immediate normal strike connects |
 | Страж: ward_post | Proposal | Plant a stationary post that splits a **future** hazard only when hit from its guarded side; cannot alter a locked warning | Post on the wrong side leaves the player's escape lane worse or gives no protection |
-| Страж: shoulder_vault | Proposal | Cross behind a nearby parryable, recovering opponent by committed traversal without invulnerability | Enemy is moving or rear landing is threatened; ordinary dash stays safer |
+| Страж: shoulder_vault | V2 range | Cross behind a nearby parryable, recovering opponent by committed traversal without invulnerability | Enemy is moving or rear landing is threatened; ordinary dash stays safer |
 | Страж: bind_plate | Proposal | Attach a temporary directional armor restriction after a visible flank; permits ally/companion hits from other sides only when those systems exist. For solo slice prototype, make attempted *enemy pivot* spend one telegraphed beat, no damage/stat multiplier | Facing is already favourable or boss telegraph has locked; normal attack kills before delayed turn matters |
 | Страж: unburden | Proposal | Voluntarily surrender stocked guard readiness to recover from one movement-root status before attack impact | No root, or enemy next attack need not be escaped; loses a valid parry |
 | Ловчий: mine | Live | Pre-place an armed point whose entry matters | Enemy inside before arm stays inside or the retreat bypasses it |
-| Ловчий: return_thread | Training scene | Recast to an earlier explicit location, no invulnerability | The anchor itself became the threatened location |
-| Ловчий: false_trail | Design drill | Redirect one prospective warning without moving anyone | Bad decoy position moves the danger into planned exit; locked warning ignores it |
-| Ловчий: draw_snare | Proposal | Lay a direction-sensitive trip line between two reachable points, triggers only on outward crossing and does not damage | Motion is along the line or toward caster; a normal mine could have hit |
-| Ловчий: retract_mine | Proposal | Abort a live armed device to move it back toward caster and restart warmup; it cannot detonate in flight | Enemy would enter its existing lobe this tick; retrieval throws away a known hit |
+| Ловчий: return_thread | V2 range | Recast to an earlier explicit location, no invulnerability | The anchor itself became the threatened location |
+| Ловчий: false_trail | V2 range | Redirect one prospective warning without moving anyone | Bad decoy position moves the danger into planned exit; locked warning ignores it |
+| Ловчий: draw_snare | V2 range | Lay a direction-sensitive trip line between two reachable points, triggers only on outward crossing and does not damage | Motion is along the line or toward caster; a normal mine could have hit |
+| Ловчий: retract_mine | V2 range | Abort a live armed device to move it back toward caster and restart warmup; it cannot detonate in flight | Enemy would enter its existing lobe this tick; retrieval throws away a known hit |
 | Ловчий: rig_cut | Proposal | Sever the caster's own tether/device at target endpoint to close a **future** route choice for marked enemies, not a damage attack, with explicit visible gate | Existing device would be useful on current route; elite taking non-gated bypass ignores it |
 | Ловчий: slip_knot | Proposal | Plant a consumable one-tick cross-lane sidestep on entering its own line, using facing rather than target aim, no immunity | Trigger would shove caster into the forecast lunge path; ordinary movement does not auto-trigger |
 | Ловчий: exposed_fuse | Proposal | Deliberately light a slow visible fuse that must stay in the enemy's sight; first enemy to break it relinquishes *its own next pursuit choice* to a predetermined fallback. No trap damage, no warning retarget | Enemy can pillar it from sight; ordinary mine works around the corner |

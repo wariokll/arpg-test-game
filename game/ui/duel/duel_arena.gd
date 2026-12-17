@@ -42,6 +42,14 @@ var snapshot := {}
 var _pulse := {}
 var art_enabled := true # Regression view: do not hide hazards when no actor art is shown.
 
+var _reduced_effects := false
+
+func set_reduced_effects(reduced: bool) -> void:
+	if _reduced_effects == reduced:
+		return
+	_reduced_effects = reduced
+	queue_redraw()
+
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	set_process(false)
@@ -206,8 +214,33 @@ func _impact_ops() -> Array:
 		var age: int = snapshot.tick-effect.tick+floori(animator.settled*C.HZ)
 		if age < 0 or age >= Animator.IMPACT_TICKS:
 			continue
+		if _reduced_effects:
+			ops.append_array(_quiet_impact(effect))
+			continue
 		var phase := mini(2,floori(age/3.0))
 		ops.append(_sprite("%s_%d"%[effect.key,phase],screen_point(effect.at)+Vector2(0,-27),Vector2(22,22),2.0))
+	return ops
+
+func _quiet_impact(effect: Dictionary) -> Array:
+	# Two static, compact silhouettes with a dark backing; no gradient,
+	# fill flash, growth or repeated blink. Queued only for confirmed damage.
+	# Two corner brackets = enemy hit. A crossed notch = player hurt.
+	# Separate both indicators laterally even when the sprites overlap.
+	var p := (screen_point(effect.at)+Vector2(-60 if effect.key=="hurt" else 64,-36)).round()
+	p = p.clamp(Vector2(11,11),Vector2(maxf(size.x-11,11),maxf(size.y-11,11)))
+	var marks: Array[PackedVector2Array] = []
+	if effect.key == "hurt":
+		marks.append(PackedVector2Array([p+Vector2(-6,-6),p+Vector2(6,6)]))
+		marks.append(PackedVector2Array([p+Vector2(-6,6),p+Vector2(6,-6)]))
+	else:
+		marks.append(PackedVector2Array([p+Vector2(-7,-1),p+Vector2(-7,-7),p+Vector2(-1,-7)]))
+		marks.append(PackedVector2Array([p+Vector2(1,7),p+Vector2(7,7),p+Vector2(7,1)]))
+	var ops: Array = []
+	for mark in marks:
+		ops.append(F.line_cmd(mark,INK,4.0))
+		ops.append(F.line_cmd(mark,Color("#bfbdaf"),1.7))
+	for op: Dictionary in ops:
+		op["quiet_impact"]=effect.key
 	return ops
 
 func signature_mine_view() -> Dictionary:
@@ -343,7 +376,7 @@ func _lunge_marker(zone: Dictionary) -> Array:
 
 func _travel_ops(player: Vector2) -> Array:
 	var ops: Array = []
-	if not art_enabled or animator.last_travel.is_empty():
+	if not art_enabled or _reduced_effects or animator.last_travel.is_empty():
 		return ops
 	for i in animator.last_travel.size():
 		var behind := screen_point(animator.last_travel[i])

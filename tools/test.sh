@@ -34,6 +34,9 @@ mkdir -p "$run/resume-notice-ledger"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/"{resume-notice,action-registry}.log; then exit 1; fi
 grep -Eq '^BATTLE RESUME NOTICE checks=[1-9][0-9]* failed=0$' "$run/resume-notice.log"
 grep -Eq '^ACTION REGISTRY V2 checks=[1-9][0-9]* failures=0$' "$run/action-registry.log"
+"$godot" --headless --path "$root/game" --script "$root/tests/replay_dispatcher_proto.gd" 2>&1 | tee "$run/replay-dispatcher.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/replay-dispatcher.log"; then exit 1; fi
+grep -Eq '^REPLAY DISPATCHER PASS checks=[1-9][0-9]*$' "$run/replay-dispatcher.log"
 GODOT_BIN="$godot" bash "$root/tests/items_check.sh"
 bash "$root/tools/verify-data.sh"
 GODOT_BIN="$godot" bash "$root/tools/validator/test.sh"
@@ -91,6 +94,11 @@ for scene in pixel_folio pixel_scroll pixel_signature_ui pixel_signature_live_hu
     if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/$scene.log"; then exit 1; fi
     grep -Eq '^PIXEL (FOLIO|SCROLL|SIGNATURE UI|SIGNATURE LIVE) checks=[1-9][0-9]* failures=0$' "$run/$scene.log"
 done
+mkdir -p "$run/visual-effects-ledger"
+"$godot" --headless --path "$root/game" --script "$root/tests/visual_effects.gd" -- "$run/visual-effects-ledger" 2>&1 | tee "$run/visual-effects.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/visual-effects.log"; then exit 1; fi
+grep -Eq '^VISUAL EFFECTS checks=[1-9][0-9]* failures=0$' "$run/visual-effects.log"
+
 
 "$godot" --headless --path "$root/game" --script "$root/tests/terminal_linger.gd" 2>&1 | tee "$run/terminal-linger.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/terminal-linger.log"; then exit 1; fi

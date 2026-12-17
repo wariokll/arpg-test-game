@@ -19,6 +19,7 @@ const Catalog := preload("res://core/items/item_catalog.gd")
 const Meta := preload("res://core/meta/expedition.gd")
 const SLOT := {"relic_1":"Реликвия I", "relic_2":"Реликвия II", "main_hand":"Основная рука", "off_hand":"Вторая рука", "head":"Голова", "body":"Корпус", "hands":"Перчатки", "feet":"Обувь"}
 const ORIGIN := {"counter":"Страж", "trapper":"Ловчий"}
+var visual_effects: Object # Provided by the host; independent of the save and coordinator.
 var _session: Object
 var _snapshot := {}
 var _selected := "counter"
@@ -195,6 +196,9 @@ func refresh(prefer := "") -> void:
 				if not _prepared_gear.is_empty():
 					_action("launch_geared","Начать с комплектом  ·  угроза %d  ·  %s" % [_selected_threat,ORIGIN[_selected]],_launch,true)
 				_action("launch","Выйти налегке  ·  угроза 0  ·  " + str(ORIGIN[_selected]),_launch.bind(true),true)
+				if is_instance_valid(visual_effects):
+					var effects:=_action("visual_effects",visual_effects.caption(),_toggle_visual_effects)
+					effects.tooltip_text=visual_effects.TIP
 			"gear":
 				_gear_view(s.owned)
 			"choose":
@@ -245,6 +249,11 @@ func refresh(prefer := "") -> void:
 	var focus: Button = _buttons.get(key)
 	if not is_instance_valid(focus) and not _order.is_empty(): focus = _order[0]
 	if is_visible_in_tree() and is_instance_valid(focus) and not focus.disabled: focus.grab_focus()
+
+func _toggle_visual_effects() -> void:
+	if is_instance_valid(visual_effects):
+		visual_effects.toggle()
+		refresh("visual_effects")
 
 func _choose_origin(k: String) -> void:
 	_selected = k

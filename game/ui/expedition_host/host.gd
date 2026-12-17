@@ -8,6 +8,7 @@ const Duel := preload("res://ui/duel/duel.tscn")
 # Tests supply their own empty private directory before the node enters the tree.
 var data_dir_override := ""
 var session := Coordinator.new()
+var visual_effects := preload("res://ui/quarry/visual_effects.gd").new()
 var desk: Control
 var active_duel: Control
 var last_submission := {}
@@ -38,7 +39,9 @@ func _ready() -> void:
 	if not opened.get("ok",false):
 		_show_problem(ResumeNotice.describe(str(opened.get("error","unknown")),true) + "\nПапка профиля: " + dir)
 		return
+	visual_effects.changed.connect(_on_visual_effects_changed)
 	desk = Desk.instantiate()
+	desk.visual_effects = visual_effects
 	add_child(desk)
 	desk.bind_session(session)
 	desk.combat_requested.connect(_open_duel)
@@ -81,6 +84,7 @@ func _open_duel(ticket: Dictionary) -> void:
 	view.checkpoint_failed.connect(_on_checkpoint_failed.bind(view))
 	desk.hide()
 	add_child(view)
+	view.arena.set_reduced_effects(visual_effects.reduced)
 	_pause_button = Button.new()
 	_pause_button.text = "Пауза"
 	QTheme.button(_pause_button)
@@ -181,6 +185,10 @@ func _return_without_result() -> void:
 	desk.cancel_combat(ticket)
 	desk.restore_focus()
 
+func _on_visual_effects_changed(reduced: bool) -> void:
+	if is_instance_valid(active_duel):
+		active_duel.arena.set_reduced_effects(reduced)
+
 func _toggle_pause() -> void:
 	if not is_instance_valid(active_duel):
 		return
@@ -190,7 +198,7 @@ func _toggle_pause() -> void:
 	active_duel.set_physics_process(not _paused)
 	_pause_button.visible=not _paused
 	if _paused:
-		_pause_panel=PauseSheet.build(active_duel.snapshot.archetype,active_duel.hud.pad_mode)
+		_pause_panel=PauseSheet.build(active_duel.snapshot.archetype,active_duel.hud.pad_mode,visual_effects)
 		active_duel.add_child(_pause_panel)
 		_pause_panel.resume_requested.connect(_toggle_pause)
 		_pause_panel.resume_button.grab_focus()
@@ -208,4 +216,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var resume_pad: bool=_paused and event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_A
 	if pad_back or escape or resume_pad:
 		get_viewport().set_input_as_handled()
-		_toggle_pause()
+		if resume_pad and is_instance_valid(_pause_panel):
+			_pause_panel.activate_focused()
+		else:
+			_toggle_pause()

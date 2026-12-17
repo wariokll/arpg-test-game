@@ -30,7 +30,7 @@ static func initial(origin:String, lock:V.Lock)->Dictionary:
 	var core:=C.initial_state(origin)
 	if core.is_empty(): return {}
 	return {"duel":core,"stamp_sha":lock.digest(),"pressed":0,"energy":int(RULES.data.energy.maximum),
-		"ready":{},"anchor":{},"debt":false,"hold":0,"decoy":{},"intercept":{},"snare":{}}
+		"ready":{},"anchor":{},"debt":false,"hold":0,"decoy":{},"intercept":{},"snare":{},"ward":{},"slip":{}}
 
 static func _actor(s:Dictionary)->Vector2i:
 	return Vector2i(s.x,s.y)
@@ -65,7 +65,7 @@ static func _actions(s:Dictionary,result:Array,t:int)->void:
 		s.anchor={}
 		s.ready["return_thread"]=t+int(rules.return_thread.cooldown)
 		result.append("anchor_expired")
-	for key in ["decoy","snare"]:
+	for key in ["decoy","snare","ward","slip"]:
 		if not s[key].is_empty() and t>=s[key].expires:
 			s[key]={}
 			result.append(key+"_expired")
@@ -78,7 +78,7 @@ static func preview(s:Dictionary,skill:String,aim:Vector2i)->Dictionary:
 	var mode:="start"
 	var payable:=true
 	var can:=t>=int(s.ready.get(skill,0))
-	var needs_aim:=skill in ["shove","false_trail","break_stride","draw_snare"]
+	var needs_aim:=skill in ["shove","false_trail","break_stride","draw_snare","shoulder_vault","ward_post","slip_knot"]
 	if needs_aim and aim==Vector2i.ZERO: can=false
 	var out:Dictionary={"id":skill,"mode":mode,"tick":t,"cooldown_until":int(s.ready.get(skill,0)),
 		"energy":s.energy,"shape":"point","from":_actor(d),"to":_actor(d)}
@@ -116,6 +116,30 @@ static func preview(s:Dictionary,skill:String,aim:Vector2i)->Dictionary:
 			out.to=_offset(_actor(d),aim,int(r.reach),int(r.diagonal))
 			out.aim=aim
 			out.half_width=int(r.half_width)
+		"shoulder_vault":
+			out.shape="arrow"
+			var foe:=_enemy(d)
+			var landing:=foe+aim*int(r.diagonal if aim.x!=0 and aim.y!=0 else r.landing)
+			var visible:=maxi(absi(landing.x),absi(landing.y))<=C.LIMIT
+			out.contact=d.phase=="recover" and _aimed(foe-_actor(d),aim,int(r.reach)) and visible
+			if out.contact: out.to=landing
+		"retract_mine":
+			out.shape="tether"
+			out.from=Vector2i(d.mine_x,d.mine_y)
+			can=can and d.mine_placed>=0 and t<d.mine_placed+130
+			var distance:int=out.from.distance_squared_to(_actor(d))
+			out.contact=can and distance>=int(r.minimum)*int(r.minimum) and distance<=int(r.reach)*int(r.reach)
+			# Whole-unit midpoint keeps the destination deterministic in every quadrant.
+			@warning_ignore("integer_division")
+			out.to=Vector2i((out.from.x+d.x)/2,(out.from.y+d.y)/2) if out.contact else out.from
+		"ward_post","slip_knot":
+			var is_ward:=skill=="ward_post"
+			can=can and (s.ward.is_empty() if is_ward else s.slip.is_empty())
+			out.shape="screen" if is_ward else "self_trip_line"
+			out.to=_offset(_actor(d),aim,int(r.reach),int(r.diagonal))
+			out.aim=aim
+			out.half_width=int(r.half_width)
+			if not is_ward: out.step_dir=Vector2i(-aim.y,aim.x)
 	out.cost=int(r.cost) if payable else 0
 	out.mode=mode
 	out.usable=can and s.energy>=out.cost and d.outcome=="running" and t>=d.dash_until
@@ -169,6 +193,32 @@ static func _perform(s:Dictionary,shape:Dictionary,result:Array,t:int)->void:
 			s.snare={"center":shape.to,"aim":shape.aim,"expires":t+int(r.duration)}
 			result.append("snare_line")
 
+		"shoulder_vault":
+			s.ready["shoulder_vault"]=t+int(r.cooldown)
+			if shape.contact:
+				d.x=shape.to.x
+				d.y=shape.to.y
+				result.append("vault")
+			else: result.append("vault_miss")
+		"retract_mine":
+			s.ready["retract_mine"]=t+int(r.cooldown)
+			if shape.contact:
+				d.mine_x=shape.to.x
+				d.mine_y=shape.to.y
+				# Same C.MINE_ARM/entry rule as a normal mine, now starting at this move.
+				d.mine_placed=t
+				result.append("mine_rearmed")
+			else: result.append("retract_miss")
+
+		"ward_post":
+			s.ready["ward_post"]=t+int(r.cooldown)
+			s.ward={"center":shape.to,"aim":shape.aim,"expires":t+int(r.duration),"warn_tick":-1}
+			result.append("ward_placed")
+		"slip_knot":
+			s.ready["slip_knot"]=t+int(r.cooldown)
+			s.slip={"center":shape.to,"aim":shape.aim,"expires":t+int(r.duration),"step_dir":shape.step_dir}
+			result.append("slip_tied")
+
 static func advance(old:Dictionary,lock:V.Lock,raw:Variant)->Dictionary:
 	if old.is_empty() or lock==null or old.stamp_sha!=lock.digest():
 		return {"ok":false,"error":"wrong_lock","state":old,"events":[],"effects":[]}
@@ -194,16 +244,38 @@ static func advance(old:Dictionary,lock:V.Lock,raw:Variant)->Dictionary:
 	if a in [C.DASH,C.PLACE] and f.edge==V.HOLD:
 		input.action_bits=0 # both are single-edge even when subsequent frames carry the physical hold
 	var before:=_enemy(d)
-	var r:=_core_step(d,input,t<s.hold and d.phase=="approach")
+	var r:=_core_step(s,d,input,effects,t<s.hold and d.phase=="approach")
 	if not r.ok: return {"ok":false,"error":r.error,"state":old,"events":[],"effects":[]}
 	s.duel=r.state
 	_after(s,d,before,r.events,effects,t)
 	return {"ok":true,"error":"","state":s,"events":r.events,"effects":effects}
 
-static func _core_step(d:Dictionary,input:Dictionary,freeze:bool)->Dictionary:
-	if not freeze: return C.step(d,input)
-	# In the isolated approach hold only enemy motion/lock is skipped; use
-	# original input, hit processing and terminal ordering.
+static func _slip_step(s:Dictionary,z:Dictionary,before:Vector2i,effects:Array)->void:
+	var line:Dictionary=s.slip
+	if line.is_empty() or z.tick<z.dash_until: return
+	var rule:Dictionary=RULES.data.skills.slip_knot
+	var next:=_actor(z)
+	if not crosses_outward(before,next,line.center,line.aim,int(rule.half_width)): return
+	var end:=_offset(next,line.step_dir,int(rule.step),int(rule.step_diagonal))
+	z.x=end.x
+	z.y=end.y
+	s.slip={}
+	effects.append("slip_side")
+
+static func _covered(s:Dictionary,z:Dictionary)->bool:
+	var post:Dictionary=s.ward
+	if post.is_empty() or post.warn_tick<0 or z.warn_tick!=post.warn_tick or z.phase!="active" or z.strike_spent:
+		return false
+	if z.tick<z.dash_until or z.tick<z.guard_until:
+		return false # do not spend a screen if normal defense already handles the hit
+	var area:=C.hazard(z)
+	return (C.contains(area,z.x,z.y) and crosses_outward(_actor(z),_enemy(z),post.center,post.aim,
+		int(RULES.data.skills.ward_post.half_width)))
+
+static func _core_step(s:Dictionary,d:Dictionary,input:Dictionary,effects:Array,freeze:bool)->Dictionary:
+	if not freeze and s.slip.is_empty() and s.ward.is_empty(): return C.step(d,input)
+	# Exact Core phase order. Only these isolated pre-hit hooks may alter it;
+	# normal fixture turns still call the original reducer directly.
 	if not C._valid_snapshot(d) or d.outcome!="running": return {"ok":false,"error":"fixture_state"}
 	var issue:=C._validate_frame(d,input)
 	if issue!="": return {"ok":false,"error":issue}
@@ -211,7 +283,17 @@ static func _core_step(d:Dictionary,input:Dictionary,freeze:bool)->Dictionary:
 	var events:Array=[]
 	z.tick=input.tick
 	C._input(z,input,events)
+	_slip_step(s,z,_actor(d),effects)
+	if not freeze: C._enemy_motion(z,events)
+	var covered:=_covered(s,z)
+	if covered: z.strike_spent=true # the protected sector cannot become a real injury
 	C._hits(z,input,events,d.enemy_x,d.enemy_y)
+	if covered:
+		if z.enemy_hp>0:
+			C._emit(events,z.tick,C.PLAYER,C.PLAYER,"ward_block","ward_post","absorbed",0,["training","cover"])
+			s.ward={}
+			effects.append("ward_block")
+		else: z.strike_spent=false # lethal player hit had Core priority; cover was never spent
 	if z.enemy_hp==0 or z.hp==0 or z.tick==C.MAX_TICK:
 		z.outcome="victory" if z.enemy_hp==0 else ("death" if z.hp==0 else "draw")
 		C._emit(events,z.tick,0,0,"outcome","",z.outcome,0,[])
@@ -226,6 +308,8 @@ static func _after(s:Dictionary,prior:Dictionary,before:Vector2i,events:Array,ef
 	for e:Dictionary in events:
 		if e.kind=="parry": charge+=int(costs.recharge_on_parry)
 		if e.kind=="damage" and e.source==C.MINE: charge+=int(costs.recharge_on_mine_contact)
+		if e.kind=="warning" and not s.ward.is_empty() and e.skill_id=="sentinel_slam":
+			s.ward.warn_tick=d.warn_tick
 		if e.kind=="warning" and not s.decoy.is_empty() and e.skill_id=="sentinel_slam":
 			d.strike_x=s.decoy.at.x
 			d.strike_y=s.decoy.at.y

@@ -84,4 +84,6 @@ foreach ($mode in 'raw','pack') {
         $uiLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode $case")).FullName.Replace('\','/')
         Probe "$mode-$case" ($project + @('--script',(Join-Path $repo "tests/$case.gd"),'--',$uiLedger)) '^PIXEL (HUD|FOLIO|SCROLL|SIGNATURE UI|SIGNATURE LIVE) checks=[1-9][0-9]* failures=0$'
     }
+    $effectsLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode effects")).FullName.Replace('\','/')
+    Probe "$mode-visual-effects" ($project + @('--script',(Join-Path $repo 'tests/visual_effects.gd'),'--',$effectsLedger)) '^VISUAL EFFECTS checks=[1-9][0-9]* failures=0$'
 }

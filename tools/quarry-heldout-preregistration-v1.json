@@ -1,0 +1,85 @@
+{
+  "protocol": "quarry-heldout-7001-v1",
+  "seeds": {"first": 7001, "last": 7100, "independent_units": 100, "replace_failed_seeds": false},
+  "activation": {
+    "open_only_after_root_verifies_exact_main": true,
+    "main_sha": "e9d2fedbb19791f9623d4fbc2243f82ba7c2b252",
+    "main_tree": "d5b48e7d3efc11256cde26a1c4a710e14bfd0573",
+    "ci_workflow": "Godot headless",
+    "ci_jobs": ["headless", "windows-source"],
+    "required_live_prefixes": ["live-benefit", "live-price", "live-coverage"]
+  },
+  "input": {
+    "policy_source": "tests/balance_input_profiles.gd",
+    "policy_source_sha256": "dc3be0ad3329366835d024a5da72c8c9235cd4c84ccc1735fa0d0cd05699675d",
+    "policy_revision": "inputs-v1",
+    "chooser": "same committed battle state semantics and hash-ranked opportunity schedule; never copy terminal tape beyond common legal horizon",
+    "primary": {"counter": "limited", "trapper": "lane_frequent"},
+    "stress": {"counter": "intermittent", "trapper": "lane_mixed"},
+    "ablation": {"counter": "walk_light", "trapper": "walk_light"},
+    "build_slots": {"neutral": "wayfarer_token", "counter": "echo_seal", "trapper": "angle_lens"},
+    "profile_rules": {"counter": "counterpulse", "trapper": "trap_fan"},
+    "source_anchor": {
+      "counter_limited": {"delay": 20, "guard": 2, "follow": 2, "mine": 4, "drop": 4, "angle": 12, "angle_steps": 1, "move": 2},
+      "counter_intermittent": {"delay": 35, "guard": 3, "follow": 4, "mine": 9, "drop": 8, "angle": 20, "angle_steps": 2, "move": 5},
+      "trapper_lane_frequent": {"delay": 50, "guard": 5, "follow": 8, "mine": 16, "drop": 17, "angle": 30, "angle_steps": 3, "move": 8, "wrong_strip_axis": 42},
+      "trapper_lane_mixed": {"delay": 35, "guard": 3, "follow": 4, "mine": 9, "drop": 8, "angle": 20, "angle_steps": 2, "move": 5, "wrong_strip_axis": 24}
+    },
+    "human_calibrated": false,
+    "unseen_in_seed_pair": ["future_drop", "future_attack", "opponent_kit_result"]
+  },
+  "conditions": [
+    {"name": "mandatory_fresh", "tier": 0, "plans": ["direct"], "inputs": ["primary"], "kits": ["empty"], "collection": "fresh", "insurance": "none"},
+    {"name": "mastered_direct", "tier": 0, "plans": ["direct"], "inputs": ["primary", "stress", "ablation"], "kits": ["empty", "neutral", "profile", "offspec"], "collection": "qualified", "insurance": "none"},
+    {"name": "voluntary_direct", "tier": 1, "plans": ["direct"], "inputs": ["primary", "stress"], "kits": ["neutral", "profile", "offspec"], "collection": "qualified", "insurance": "none"},
+    {"name": "mastered_routes", "tier": 0, "plans": ["beacon_exit", "elite_exit", "elite_boss", "adaptive", "farm_twice_then_direct"], "inputs": ["primary"], "kits": ["neutral", "profile"], "collection": "qualified", "insurance": "none"},
+    {"name": "voluntary_routes", "tier": 1, "plans": ["beacon_exit", "elite_exit", "elite_boss", "adaptive"], "inputs": ["primary"], "kits": ["neutral", "profile"], "collection": "qualified", "insurance": "none"},
+    {"name": "stake_mastered", "tier": 0, "plans": ["elite_boss"], "inputs": ["primary"], "kits": ["neutral", "profile"], "collection": "qualified", "insurance": "selected"},
+    {"name": "stake_voluntary", "tier": 1, "plans": ["elite_boss"], "inputs": ["primary"], "kits": ["neutral", "profile"], "collection": "qualified", "insurance": "selected"},
+    {"name": "fresh_routes", "tier": 0, "plans": ["beacon_exit", "elite_exit", "elite_boss", "adaptive", "farm_twice_then_direct"], "inputs": ["primary"], "kits": ["empty"], "collection": "fresh", "insurance": "none"}
+  ],
+  "routes": {
+    "direct": "At beacon choose initial approved item; take visible direct branch; play spillway first if and only if required by graph.",
+    "beacon_exit": "Finish the mandatory ingress encounter, secure exactly one shown item, take lift; no contract win.",
+    "elite_exit": "After beacon take gate, finish elite and take lift with pending reward; no contract win.",
+    "elite_boss": "After beacon take gate, finish elite, risk pending reward at boss; never inspect its future drop.",
+    "adaptive": "Secure a new own-class signature early if visible, otherwise favor a new base or first shown item, ties first; take lift if own signature first secured at beacon or awaits extraction after elite, otherwise fight boss.",
+    "farm_twice_then_direct": "Use two earlier lawful beacon exits with seed +20000 and +40000 on same profile and kit, then direct using the original focal seed and run ID. Count all attempted frames and preserve every surviving Meta update."
+  },
+  "route_common": {
+    "entry": "First legal published approach in authority order; assert real branch and topology, never pick on result.",
+    "beacon_pick": "Among shown choices prefer previously absent own signature, else absent base, else first shown. Break ties in the published display order.",
+    "paired_qualification": "For qualified conditions copy exact one verified first-clear snapshot into each arm with all three canonical same-budget training relics owned. No preclear or gear in fresh. No equipment changes within a plan.",
+    "stable_run": "quarry_holdout_<decimal focal seed>; before all comparison launches the graph itself must match, even where player path later diverges."
+  },
+  "successor_probe": {
+    "seed_offset": 60000,
+    "run_id": "quarry_successor_<decimal focal seed>",
+    "plan": "direct on assigned legal threat",
+    "input": "same frozen primary controller and original class",
+    "preferred_candidate": "first newly retained class-compatible signature, otherwise first newly retained base (lexical base then instance ID), never choose after outcome",
+    "test": "After verified settlement compare keeping incumbent slot to a legal swap to that owned candidate, with identical successor seed, character, and legal threat. Separate gross effect, loss and wear. If there is no lawful matched successor pair, record unmeasured with reason; neither zero nor price-by-rarity."
+  },
+  "thresholds": {
+    "mandatory_fresh_class_wins_of_100_min": 20,
+    "mastered_profile_vs_empty_win_gain_percentage_points_min": 10,
+    "mastered_profile_win_percent_max": 85,
+    "own_vs_neutral_profile_metric_relative_gain_percent_min": 15,
+    "boss_profile_damage_percent_min": 40,
+    "mastered_ablation_win_cost_percentage_points_min": 15,
+    "separate_human_new_threat_win_percent_target": [25, 40],
+    "separate_human_mastered_win_percent_target": [70, 85],
+    "multiple_seeds_bootstrap_repeats": 2000,
+    "bootstrap_seed": 1729,
+    "confidence_level_percent": 95
+  },
+  "metrics": {
+    "win": "Boss victory only when authority verifies settle and adds the focal mandatory contract win; divide by all 100 assigned seeds in that cell, including pre-boss defeats.",
+    "counter_effect": "Boss damage from valid riposte divided by all recorded parries that open a response on that boss. For all-zero denominator report unavailable; always report attempt survival.",
+    "trapper_effect": "Boss damage tagged prearmed from mines divided by actual accepted placement events on that boss. For all-zero denominator report unavailable; always report attempt survival.",
+    "damage_share": "Class-appropriate tagged boss damage divided by all dealt boss damage; never silently drop zero-damage seeds. Ratios of totals; when zero report absolute difference only.",
+    "loot": "Report actual retained new base types, first signature, lost pending, wear and ticks, and choose value from a separately paired next-contract observed effect after legal keep/swap of one candidate. Do not equate novelty with utility, do not subtract arbitrary currency or silently assume zero utility.",
+    "timing": "Accepted simulation ticks only, separately from route choices, navigation, human time and any filesystem wall clock.",
+    "nonterminal": "Authority error, missing record, exhausted step cap, no started battle or not reaching boss are not manufactured boss deaths. An invalid or absent row blocks completeness; planned exits have their lawful terminal label; draws/censoring are non-wins labeled separately."
+  }
+}

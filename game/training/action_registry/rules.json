@@ -7,6 +7,10 @@
     "stone_debt": {"cost":2,"cooldown":36,"hold":12},
     "false_trail": {"cost":2,"cooldown":80,"reach":216,"diagonal":153,"duration":60},
     "break_stride": {"cost":2,"cooldown":46,"reach":266,"windup":8,"hold":6},
-    "draw_snare": {"cost":2,"cooldown":54,"reach":192,"diagonal":136,"half_width":84,"duration":70,"hold":9}
+    "draw_snare": {"cost":2,"cooldown":54,"reach":192,"diagonal":136,"half_width":84,"duration":70,"hold":9},
+    "shoulder_vault": {"cost":2,"cooldown":42,"reach":215,"landing":138,"diagonal":98},
+    "retract_mine": {"cost":3,"cooldown":45,"minimum":96,"reach":430},
+    "ward_post": {"cost":2,"cooldown":68,"reach":72,"diagonal":51,"half_width":72,"duration":75},
+    "slip_knot": {"cost":2,"cooldown":60,"reach":168,"diagonal":119,"half_width":84,"step":144,"step_diagonal":102,"duration":75}
   }
 }

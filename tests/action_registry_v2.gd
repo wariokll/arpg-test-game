@@ -150,6 +150,86 @@ func _test()->void:
 	ck(R.crosses_outward(Vector2i(-1,84),Vector2i(1,84),Vector2i.ZERO,Vector2i.RIGHT,84),"line boundary inclusive")
 	ck(not R.crosses_outward(Vector2i(-1,85),Vector2i(1,85),Vector2i.ZERO,Vector2i.RIGHT,84),"beyond end never trips")
 	ck(not R.crosses_outward(Vector2i(1,0),Vector2i(-1,0),Vector2i.ZERO,Vector2i.RIGHT,84),"reverse direction does not trip")
+	var vault_lock:=lock_of("counter",["guard","shove","stone_debt","shoulder_vault"])
+	for recover in [true,false]:
+		var vault:=Sim.new("counter",vault_lock)
+		wait_phase(vault,"warning")
+		if recover:
+			while vault.s.duel.tick<vault.s.duel.warn_tick+17: checked(vault)
+			checked(vault,3,V.PRESS)
+			release(vault,3)
+			wait_phase(vault,"recover")
+		var before_hp:int=vault.s.duel.hp
+		checked(vault,6,V.PRESS)
+		ck(vault.s.energy==4 and vault.s.duel.hp==before_hp and vault.s.duel.dash_until==0,"vault consumes charge without damage or dodge state")
+		if recover:
+			ck(vault.log.back()=="vault" and vault.s.duel.x>vault.s.duel.enemy_x,"vault crosses to the rear during recovery")
+		else:
+			ck(vault.log.back()=="vault_miss" and vault.s.duel.x==0 and vault.s.duel.phase=="warning","same close geometry fails during committed windup")
+		confirm_replay(vault)
+	var pull_lock:=lock_of("trapper",["mine","return_thread","false_trail","retract_mine"])
+	for early in [true,false]:
+		var pull:=Sim.new("trapper",pull_lock)
+		var ordinary_trap:=Sim.new("trapper",pull_lock)
+		for trial in [pull,ordinary_trap]:
+			checked(trial,3,V.PRESS)
+			release(trial,3,0,1 if early else 0)
+			rest(trial,5 if early else 29,0,1 if early else 0)
+		var old_mine_tick:int=pull.s.duel.mine_placed
+		checked(pull,6,V.PRESS)
+		checked(ordinary_trap)
+		ck(pull.log.back()=="mine_rearmed" and pull.s.duel.mine_placed>old_mine_tick and pull.s.energy==3,"retract moves the same mine and restarts its arm time")
+		release(pull,6,-1 if early else 0)
+		checked(ordinary_trap,0,0,-1 if early else 0)
+		for trial in [pull,ordinary_trap]:
+			rest(trial,10 if early else 0,-1 if early else 0)
+			while trial.s.duel.tick<49: checked(trial)
+		ck(pull.s.duel.enemy_hp==(6 if early else 12) and ordinary_trap.s.duel.enemy_hp==(12 if early else 6),"moving the armed footprint helps a redirected chase but ruins a timed original hit")
+		confirm_replay(pull)
+	var ward_lock:=lock_of("counter",["guard","shove","stone_debt","ward_post"])
+	for scenario in ["forward","reverse","late","guarded"]:
+		var ward:=Sim.new("counter",ward_lock)
+		if scenario!="late":
+			checked(ward,6,V.PRESS,0,0,-1 if scenario=="reverse" else 1)
+			release(ward,6)
+		wait_phase(ward,"warning")
+		var intent:=C.hazard(ward.s.duel)
+		if scenario=="late":
+			checked(ward,6,V.PRESS)
+			release(ward,6)
+		ck(ward.log.has("ward_placed") and ward.s.energy==4,"a real braced panel paid on placement")
+		while ward.s.duel.tick<intent.from_tick-1: checked(ward)
+		if scenario=="guarded": checked(ward,3,V.PRESS)
+		else: checked(ward)
+		var hp:int=12 if scenario in ["forward","guarded"] else 6
+		ck(ward.s.duel.hp==hp and ward.log.has("ward_block")== (scenario=="forward"),
+			"correct side blocks; reverse/late fails; ordinary guard takes priority")
+		ck(C.hazard(ward.s.duel)==intent,"cover never shrinks the announced circle or changes its timing")
+		confirm_replay(ward)
+
+	var slip_lock:=lock_of("trapper",["mine","return_thread","false_trail","slip_knot"])
+	for bad_route in [false,true]:
+		var slip:=Sim.new("trapper",slip_lock)
+		var no_line:=Sim.new("trapper",slip_lock)
+		checked(slip,6,V.PRESS)
+		release(slip,6,1)
+		checked(no_line)
+		checked(no_line,0,0,1)
+		for trial in [slip,no_line]:
+			rest(trial,5,1)
+			if bad_route: rest(trial,6,0,1)
+			wait_phase(trial,"warning")
+		var kept:=C.hazard(slip.s.duel)
+		ck(kept==C.hazard(no_line.s.duel),"placement has no effect on future enemy target choice")
+		for trial in [slip,no_line]:
+			if bad_route: rest(trial,6,0,-1)
+			while trial.s.duel.tick<kept.from_tick-1: checked(trial)
+			checked(trial,0,0,1)
+		ck(slip.log.has("slip_tied") and slip.log.has("slip_side") and slip.s.slip.is_empty()
+			and slip.s.energy==4 and slip.s.duel.y==144 and slip.s.duel.dash_until==0,"one directional crossing makes actual lateral displacement; no iframes")
+		ck(slip.s.duel.hp==(6 if bad_route else 12) and no_line.s.duel.hp==(12 if bad_route else 6),
+			"same knot on same tick either escapes the disk or pushes the caster back inside")
+		confirm_replay(slip)
 	var playground:=ArenaLab.instantiate()
 	root.size=Vector2i(800,600)
 	root.add_child(playground)
@@ -174,6 +254,78 @@ func _test()->void:
 	key.pressed=false
 	playground.route(key)
 	ck(playground.advance() and playground.s.pressed==V.NONE,"keyboard release reaches the V2 registry")
+	# Gamepad can replace the default skill and pin a new kit, without changing the prior snapshot.
+	var start:=InputEventJoypadButton.new()
+	start.button_index=JOY_BUTTON_START
+	start.pressed=true
+	playground.route(start)
+	var old_lock:V.Lock=playground.lock
+	var old_state:Dictionary=playground.s.duplicate(true)
+	var left:=InputEventJoypadButton.new()
+	left.button_index=JOY_BUTTON_DPAD_UP
+	left.pressed=true
+	playground.route(left) # wrap up from X to RB
+	var a_btn:=InputEventJoypadButton.new()
+	a_btn.button_index=JOY_BUTTON_A
+	a_btn.pressed=true
+	playground.route(a_btn) # replaces RB's directional snare with the only unused technique
+	ck(playground.planning and playground.draft[3]=="retract_mine" and old_lock.skill_at(3)=="draw_snare"
+		and not playground.advance() and playground.s==old_state,"gamepad draft is separate and freezes current fight")
+	var clean_draft:Array=playground.draft.duplicate()
+	playground.draft[1]=playground.draft[0]
+	playground.route(start)
+	ck(playground.planning and playground.lock==old_lock and playground.s==old_state,"duplicate draft cannot mint new lock or erase old state")
+	playground.draft=clean_draft
+	playground.route(start)
+	ck(not playground.planning and playground.lock.skill_at(3)=="retract_mine" and playground.lock.digest()!=old_lock.digest()
+		and playground.s.duel.tick==0 and playground.guide.text.contains("Перетяжка"),"confirm fixes four new ordinals before starting another fight")
+	var x_btn:=InputEventJoypadButton.new()
+	x_btn.button_index=JOY_BUTTON_X
+	x_btn.pressed=true
+	playground.route(x_btn)
+	ck(playground.advance() and playground.s.duel.mine_placed==1,"X plants retained basic mine")
+	x_btn.pressed=false
+	playground.route(x_btn)
+	ck(playground.advance(),"X release")
+	right.pressed=true
+	playground.route(right)
+	ck(playground.advance() and playground.latest=="mine_rearmed" and playground.s.duel.mine_placed==3,"RB activates Retract via configured ordinal")
+	right.pressed=false
+	playground.route(right)
+	ck(playground.advance(),"RB release")
+	playground.route(start)
+	playground.route(left)
+	playground.route(a_btn)
+	var cancel:=InputEventJoypadButton.new()
+	cancel.button_index=JOY_BUTTON_B
+	cancel.pressed=true
+	var confirmed:V.Lock=playground.lock
+	playground.route(cancel)
+	ck(not playground.planning and playground.lock==confirmed and playground.lock.skill_at(3)=="retract_mine","abandon draft cannot replace already locked kit")
+	playground.launch("counter")
+	playground.route(start)
+	playground.route(left)
+	playground.route(a_btn)
+	playground.route(start)
+	ck(playground.lock.skill_at(3)=="shoulder_vault" and playground.guide.text.contains("Плечевой"),"gamepad can configure new counter action as well")
+	right.pressed=true
+	playground.route(right)
+	ck(playground.advance() and playground.latest=="vault_miss" and playground.s.energy==4,"RB is actual configured vault, not former intercept or a menu-only binding")
+	# Second spare option is also controller-selectable, and physical RB routes to it.
+	for id in ["counter","trapper"]:
+		playground.launch(id)
+		playground.route(start)
+		playground.route(left)
+		playground.route(a_btn)
+		playground.route(start)
+		var expected: String="ward_post" if id=="counter" else "slip_knot"
+		ck(playground.lock.skill_at(3)==expected and not playground.planning,"sixth skill selectable into the locked fourth slot")
+		right.pressed=true
+		playground.route(right)
+		ck(playground.advance() and playground.latest==("ward_placed" if id=="counter" else "slip_tied"),"RB operates the new registry effect after menu acceptance")
+		right.pressed=false
+		playground.route(right)
+		ck(playground.advance(),"effect releases normally")
 	playground.queue_free()
 	await process_frame
 	print("ACTION REGISTRY V2 checks=%d failures=%d"%[n,bad])

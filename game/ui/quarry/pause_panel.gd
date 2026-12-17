@@ -4,7 +4,8 @@ signal resume_requested
 const S:=preload("res://ui/quarry/skin.gd")
 const H:=preload("res://ui/quarry/combat_hud.gd")
 var resume_button: Button
-static func build(origin: String, pad: bool) -> Control:
+var effects_button: Button
+static func build(origin: String, pad: bool, effects: Object = null) -> Control:
 	var sheet=load("res://ui/quarry/pause_panel.gd").new()
 	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sheet.mouse_filter=Control.MOUSE_FILTER_STOP
@@ -37,4 +38,26 @@ static func build(origin: String, pad: bool) -> Control:
 	S.button(sheet.resume_button,true)
 	col.add_child(sheet.resume_button)
 	sheet.resume_button.pressed.connect(func(): sheet.resume_requested.emit())
+	if is_instance_valid(effects):
+		sheet.effects_button=Button.new()
+		sheet.effects_button.text=effects.caption()
+		sheet.effects_button.tooltip_text=effects.TIP
+		sheet.effects_button.custom_minimum_size.y=44
+		S.button(sheet.effects_button)
+		col.add_child(sheet.effects_button)
+		sheet.effects_button.pressed.connect(func():
+			effects.toggle()
+			sheet.effects_button.text=effects.caption())
+		for pair in [[sheet.effects_button,sheet.resume_button],[sheet.resume_button,sheet.effects_button]]:
+			var a: Button=pair[0]
+			var b: Button=pair[1]
+			a.focus_neighbor_top=a.get_path_to(b)
+			a.focus_neighbor_bottom=a.get_path_to(b)
 	return sheet
+
+func activate_focused() -> void:
+	var target:=get_viewport().gui_get_focus_owner()
+	if is_instance_valid(effects_button) and target==effects_button:
+		effects_button.pressed.emit()
+	else:
+		resume_button.pressed.emit()
