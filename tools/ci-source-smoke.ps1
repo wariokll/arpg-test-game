@@ -61,6 +61,7 @@ function Probe([string]$label, [string[]]$argv, [string]$marker = '') {
 
 $bootstrap = Join-Path $repo 'tests/bootstrap.gd'
 $hostTest = Join-Path $repo 'tests/host_expedition.gd'
+$resumeTest = Join-Path $repo 'tests/battle_resume.gd'
 $pack = Join-Path $Scratch 'windows smoke.pck'
 Probe version @('--version') '^4\.8\.stable\.official\.6b1d9928d$'
 Probe import @('--headless','--path',$game,'--editor','--import','--quit')
@@ -75,6 +76,10 @@ foreach ($mode in 'raw','pack') {
     $ledger = (New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode ledger")).FullName.Replace('\','/')
     Probe "$mode-bootstrap" ($project + @('--script',$bootstrap)) '^BOOTSTRAP PASS$'
     Probe "$mode-host" ($project + @('--script',$hostTest,'--',$ledger)) '^HOST EXPEDITION checks=[1-9][0-9]* failures=0 ticks=[1-9][0-9]*$'
+    # Explicit, separate processes; share only a temporary profile for one mode.
+    $resumeLedger = (New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode battle resume ledger")).FullName.Replace('\','/')
+    Probe "$mode-battle-checkpoint" ($project + @('--script',$resumeTest,'--',$resumeLedger,'prepare_clean')) '^BATTLE RESUME PASS prepare_clean$'
+    Probe "$mode-battle-resume" ($project + @('--script',$resumeTest,'--',$resumeLedger,'resume_clean')) '^BATTLE RESUME PASS resume_clean$'
     foreach ($case in 'pixel_hud','pixel_folio','pixel_scroll') {
         $uiLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode $case")).FullName.Replace('\','/')
         Probe "$mode-$case" ($project + @('--script',(Join-Path $repo "tests/$case.gd"),'--',$uiLedger)) '^PIXEL (HUD|FOLIO|SCROLL) checks=[1-9][0-9]* failures=0$'

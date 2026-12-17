@@ -4,6 +4,7 @@ extends RefCounted
 const A = preload("res://core/expedition/authority.gd")
 const M = preload("res://core/meta/expedition.gd")
 const T = preload("res://core/meta/threat_policy.gd")
+const Progress = preload("res://core/expedition/battle_progress.gd")
 const Store = preload("res://core/meta/checkpoint_store.gd")
 const Catalog = preload("res://core/items/item_catalog.gd")
 const FORMAT := "expedition_journal_v2"
@@ -14,6 +15,9 @@ var _raw := {}
 var _profile_id := ""
 var _starting := []
 var _state := {}
+var _battle := {}
+var _route_seq := 0
+var _tip_file_sha := ""
 # Non-production fault injection; never accepts a UI command or declares a win.
 var _stop_after_event_for_test := false
 var _stop_mid_boss_for_test := false
@@ -24,6 +28,7 @@ func _bad(reason: String) -> Dictionary:
 
 func open_session(dir: String, item_catalog: Dictionary, profile_id: String, starting_items: Array = []) -> Dictionary:
 	_state={}
+	_battle={}
 	if Store._root(dir)==null: return _bad("private_directory_required")
 	if not Catalog.prepare(item_catalog).ok: return _bad("invalid_catalog")
 	if not M.new_pair(item_catalog,profile_id,starting_items).ok: return _bad("invalid_genesis")
@@ -43,8 +48,47 @@ func threat_preview(selection: Dictionary) -> Dictionary:
 func challenge_ticket() -> Dictionary:
 	return {} if _state.is_empty() else A.ticket(_state)
 
+func resume_battle(ticket: Dictionary) -> Dictionary:
+	if _state.is_empty() or ticket.is_empty() or not _typed_equal(challenge_ticket(),ticket):
+		return _bad("wrong_challenge")
+	_battle={}
+	var command := {"kind":"battle_open","run_id":ticket.run_id,"node":ticket.node,"challenge":ticket.challenge}
+	var opened := _locked(command,false)
+	if not opened.ok: return opened
+	if not _typed_equal(challenge_ticket(),ticket):
+		return _bad("wrong_challenge")
+	var d := Store._root(_root)
+	if d == null: return _bad("private_directory_required")
+	_battle = Progress.read(d,ticket)
+	if not _battle.ok: return _battle.duplicate(true)
+	return {"ok":true,"frames":_battle.frames.duplicate(true),"state":_battle.state.duplicate(true)}
+
+func record_battle_frame(frame: Dictionary, ticket: Dictionary) -> Dictionary:
+	if not _battle.get("ok",false) or not _typed_equal(challenge_ticket(),ticket):
+		return _bad("wrong_challenge")
+	var d := Store._root(_root)
+	if d == null or d.make_dir("route.lock") != OK: return _bad("route_locked")
+	var next_event := _entry(_route_seq+1,"event")
+	var next_tip := _entry(_route_seq+1,"tip")
+	var last_tip := _entry(_route_seq,"tip")
+	var result := _bad("battle_route_stale")
+	if not d.file_exists(next_event) and not d.file_exists(next_tip) and not d.is_link(next_event) \
+			and not d.is_link(next_tip) and not d.file_exists("route.pending") and not d.is_link(last_tip) \
+			and d.file_exists(last_tip) and FileAccess.get_sha256(_root.path_join(last_tip)) == _tip_file_sha:
+		result = Progress.append(d,ticket,_battle,frame,_phase_for_test)
+	if d.remove("route.lock") != OK:
+		result = _bad("route_unlock_unconfirmed")
+	if not result.ok:
+		_battle={}
+		return result
+	_battle.frames.append(frame.duplicate(true))
+	_battle.state=result.state
+	_battle.chain=result.chain
+	return {"ok":true}
+
 func dispatch(command: Dictionary) -> Dictionary:
 	if _state.is_empty(): return _bad("not_open")
+	if command.get("kind") == "battle_open": return _bad("internal_battle_open")
 	if command.has("boss_rules"): return _bad("unexpected_boss_rules")
 	if command.has("threat_stamp"): return _bad("unexpected_threat_stamp")
 	if command.has("threat") and (command.get("kind") != "launch" or T.normalize(command.threat) < 0):
@@ -123,7 +167,7 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 	if not init.ok: return _bad("invalid_genesis")
 	var s:=A.blank(init)
 	for dir in d.get_directories():
-		if dir not in ["ledger","route.lock"] or d.is_link(dir): return _bad("foreign_directory")
+		if dir not in ["ledger","route.lock",Progress.FOLDER] or d.is_link(dir): return _bad("foreign_directory")
 	var events:={}
 	var tips:={}
 	for file in d.get_files():
@@ -192,6 +236,11 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 		_state={}
 		return res
 	_state=s
+	_route_seq=seq
+	_tip_file_sha=FileAccess.get_sha256(_root.path_join(_entry(seq,"tip")))
+	if s.phase == "battle" and s.get("open_battle","") == s.challenge and not Progress.exists(d,A.ticket(s)):
+		_state={}
+		return _bad("battle_progress_missing")
 	if opening: return view()
 	# Tier 0 (explicit or omitted) retains the exact legacy normalized command.
 	# Tier 1 exists only as a server stamp and is checked in Authority against
@@ -212,9 +261,18 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 		res=view()
 		res.retry=true
 		return res
-	if seq>=MAX_RECORDS: return _bad("journal_full")
+	# Reserve the terminal route event before issuing a durable live ticket.
+	if seq>=MAX_RECORDS or (cmd.get("kind") == "battle_open" and seq+2 > MAX_RECORDS):
+		return _bad("journal_full")
 	var step:=A.reduce(_raw,s,cmd)
 	if not step.ok: return step
+	if cmd.get("kind") == "battle_open" and not Progress.prepare(d,A.ticket(s)):
+		return _bad("battle_progress_prepare")
+	if cmd.get("kind") == "battle" and s.get("open_battle","") == s.challenge:
+		var persisted := Progress.read(d,A.ticket(s))
+		if not persisted.ok: return persisted
+		if persisted.state.outcome == "running" or not _typed_equal(persisted.frames,cmd.frames):
+			return _bad("battle_progress_mismatch")
 	_state={} # only publish a view after the required Meta checkpoint(s)
 	var event:={"prev":prev,"seq":seq+1,"command":cmd}
 	if not _write(d,_entry(seq+1,"event"),event): return _bad("intent_unconfirmed")
@@ -224,6 +282,8 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 	res=_sync({"profile":s.profile,"run":s.run},step.ops,step.state,false)
 	if not res.ok: return res
 	_state=step.state
+	_route_seq=seq+1
+	_tip_file_sha=FileAccess.get_sha256(_root.path_join(_entry(seq+1,"tip")))
 	res=view()
 	res.retry=false
 	return res

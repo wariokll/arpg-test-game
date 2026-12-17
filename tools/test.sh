@@ -55,6 +55,7 @@ grep -Eq '^DUEL SIGNATURE ART PASS checks=[1-9][0-9]*$' "$run/duel_playable_sign
 python3 "$root/tests/world_risk_model.py"
 
 GODOT_BIN="$godot" bash "$root/tests/expedition_check.sh"
+RESUME_ALREADY_IMPORTED=1 GODOT_BIN="$godot" bash "$root/tests/battle_resume_check.sh"
 mkdir -p "$run/hub-ledger" "$run/host-ledger"
 "$godot" --headless --path "$root/game" --script "$root/tests/duel_playable_challenge.gd" 2>&1 | tee "$run/challenge.log"
 "$godot" --headless --path "$root/game" --script "$root/tests/hub_route.gd" -- "$run/hub-ledger" 2>&1 | tee "$run/hub.log"

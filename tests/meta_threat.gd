@@ -39,7 +39,10 @@ func edge(seq: Dictionary, to: String) -> bool:
 	return advance(seq,{"kind":"enter","run_id":s.graph.run_id,"from":s.node,"to":to})
 
 func winning_frames(encounter: String, tier := 0) -> Array:
-	var s := C.initial_state("counter",encounter,tier)
+	return winning_frames_from(encounter,C.initial_state("counter",encounter,tier))
+
+func winning_frames_from(encounter: String, initial: Dictionary) -> Array:
+	var s:=initial
 	var frames := []
 	while s.outcome=="running":
 		var tick: int = s.tick+1

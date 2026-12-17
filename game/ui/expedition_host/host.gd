@@ -59,8 +59,12 @@ func _open_duel(ticket: Dictionary) -> void:
 	if ticket.is_empty() or ticket != session.challenge_ticket():
 		desk.cancel_combat(ticket)
 		return
+	var progress := session.resume_battle(ticket)
+	if not progress.ok:
+		desk.report_battle_checkpoint(ticket,progress.error)
+		return
 	var view: Control = Duel.instantiate()
-	if not view.begin_challenge(ticket):
+	if not view.begin_challenge(ticket,progress.frames,session.record_battle_frame.bind(ticket.duplicate(true))):
 		view.free()
 		desk.cancel_combat(ticket)
 		return
@@ -68,6 +72,7 @@ func _open_duel(ticket: Dictionary) -> void:
 	last_submission = {}
 	active_duel = view
 	view.challenge_finished.connect(_on_terminal.bind(view))
+	view.checkpoint_failed.connect(_on_checkpoint_failed.bind(view))
 	desk.hide()
 	add_child(view)
 	_pause_button = Button.new()
@@ -84,6 +89,14 @@ func _open_duel(ticket: Dictionary) -> void:
 	_pause_button.offset_right = -8
 	_pause_button.offset_bottom = 42
 	_pause_button.pressed.connect(_toggle_pause)
+
+func _on_checkpoint_failed(error: String, origin: Control) -> void:
+	if not is_instance_valid(active_duel) or origin != active_duel or _ticket.is_empty():
+		return
+	var ticket := _ticket.duplicate(true)
+	_close_duel()
+	desk.report_battle_checkpoint(ticket,error)
+	desk.restore_focus()
 
 func _on_terminal(payload: Dictionary, origin: Control) -> void:
 	if not is_instance_valid(active_duel) or origin != active_duel or _ticket.is_empty():

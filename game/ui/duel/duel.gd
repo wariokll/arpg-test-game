@@ -1,6 +1,7 @@
 extends Control
 ## Training or one externally assigned encounter; owns no result authority.
 signal challenge_finished(payload: Dictionary)
+signal checkpoint_failed(error: String)
 const CHALLENGE_KEYS := ["run_id", "node", "challenge", "origin", "encounter"]
 const C := preload("res://core/combat/fixture_combat.gd")
 const InputAdapter := preload("res://ui/duel/duel_input.gd")
@@ -29,6 +30,9 @@ var _challenge := {}
 var _frames: Array = []
 var _emitted := false
 var _pending_start := {}
+var _pending_frames: Array = []
+var _checkpoint := Callable()
+var _checkpoint_blocked := false
 
 func _ready() -> void:
 	_layout()
@@ -37,7 +41,8 @@ func _ready() -> void:
 	else:
 		var initial := _pending_start
 		_pending_start = {}
-		_start_from(initial)
+		_start_from(initial,_pending_frames)
+		_pending_frames = []
 
 func _layout() -> void:
 	arena = Arena.new()
@@ -79,7 +84,7 @@ static func _identifier(value: Variant, digits: String, min_length: int, max_len
 
 ## One host-issued ticket per Duel instance; IDs are not a proof of authorization.
 ## The coordinator must check the ticket and re-run the frames itself.
-func begin_challenge(ticket: Variant) -> bool:
+func begin_challenge(ticket: Variant, confirmed_frames: Array = [], record: Callable = Callable()) -> bool:
 	if not _challenge.is_empty() or typeof(ticket) != TYPE_DICTIONARY:
 		return false
 	var has_threat: bool = ticket.has("threat")
@@ -98,23 +103,37 @@ func begin_challenge(ticket: Variant) -> bool:
 	var initial := C.initial_state(ticket.origin, ticket.encounter, ticket.get("threat",0))
 	if initial.is_empty():
 		return false
+	if confirmed_frames.size() > C.MAX_TICK:
+		return false
+	for frame in confirmed_frames:
+		var step := C.step(initial,frame)
+		if not step.ok:
+			return false
+		initial=step.state
+	_checkpoint=record
 	_challenge = ticket.duplicate() # Only scalar fields; no caller-owned state references.
 	_encounter = _challenge.encounter
 	if arena == null:
 		_pending_start = initial
+		_pending_frames = confirmed_frames.duplicate(true)
 	else:
-		_start_from(initial)
+		_start_from(initial,confirmed_frames)
 	return true
 
-func _start_from(initial: Dictionary) -> void:
+func _start_from(initial: Dictionary, confirmed_frames: Array = []) -> void:
 	snapshot = initial
 	last_events = []
 	last_frame = {}
 	remainder = 0.0
 	input = InputAdapter.new()
-	_frames.clear()
-	enemy_hp.max_value = initial.enemy_hp
+	_frames = confirmed_frames.duplicate(true)
+	_checkpoint_blocked = false
+	var pristine := C.initial_state(initial.archetype,_encounter,_challenge.get("threat",0))
+	enemy_hp.max_value = pristine.enemy_hp
 	_sync_view()
+	if not _challenge.is_empty() and snapshot.outcome != "running":
+		# Last frame was durable but the process died before route settlement.
+		_publish_terminal.call_deferred()
 
 func _publish_terminal() -> void:
 	if _challenge.is_empty() or _emitted or snapshot.outcome == "running":
@@ -156,7 +175,7 @@ func _physics_process(delta: float) -> void:
 	advance_seconds(delta)
 
 func advance_seconds(delta: float) -> int:
-	if not is_finite(delta) or delta < 0 or snapshot.is_empty() or snapshot.outcome != "running":
+	if _checkpoint_blocked or not is_finite(delta) or delta < 0 or snapshot.is_empty() or snapshot.outcome != "running":
 		return 0
 	remainder += delta
 	var count := 0
@@ -171,6 +190,13 @@ func advance_seconds(delta: float) -> int:
 			set_physics_process(false)
 			state_label.text = "Ошибка ввода: " + r.error
 			break
+		if _checkpoint.is_valid():
+			var confirmed: Dictionary = _checkpoint.call(next_frame)
+			if not confirmed.get("ok",false):
+				_checkpoint_blocked = true
+				set_physics_process(false)
+				checkpoint_failed.emit(confirmed.get("error","battle_progress_write"))
+				return count
 		snapshot = r.state
 		last_events = r.events
 		last_frame = next_frame

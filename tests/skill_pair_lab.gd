@@ -98,7 +98,9 @@ func _test():
 	var pad:=InputEventJoypadButton.new();pad.button_index=JOY_BUTTON_RIGHT_SHOULDER;pad.pressed=true;d.route_event(pad)
 	d.advance_seconds(1.0/60)
 	ck(d.last_lab=="recalled" and not d.layer.descriptor.marked,"actual gamepad recast and clear")
-	ck(not d.begin_challenge({}) and d._frames.is_empty(),"no expedition ticket nor route log")
+	var recorder := func(_frame: Dictionary) -> Dictionary: return {"ok": true}
+	ck(not d.begin_challenge({}, [{}], recorder) and d._frames.is_empty(),
+		"no expedition ticket, checkpoint recorder, or route log")
 	d.queue_free()
 	await process_frame
 	print("SKILL PAIR LAB checks=%d failures=%d"%[n,bad])

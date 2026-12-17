@@ -210,7 +210,7 @@ func refresh(prefer := "") -> void:
 				if s.get("last_battle") == "draw":
 					_label(_list,"Ничья. Рубеж удержан противником: нужен новый бой.",17,QUIET)
 				_label(_list,"Бой проходит на арене; результат определяется записью действий.",17,QUIET)
-				var resume := _action("fight","Перейти на арену",request_combat,true)
+				var resume := _action("fight","Продолжить бой" if s.get("battle_resumable",false) else "Перейти на арену",request_combat,true)
 				if not _requested.is_empty():
 					resume.text = "Арена открыта"
 					resume.disabled = true
@@ -501,6 +501,12 @@ func request_combat() -> void:
 func cancel_combat(ticket: Dictionary) -> void:
 	if _requested.is_empty() or ticket != _requested: return
 	_requested.clear()
+	refresh("fight")
+
+func report_battle_checkpoint(ticket: Dictionary, error: String) -> void:
+	if _requested.is_empty() or ticket != _requested: return
+	_requested.clear()
+	_notice = "Ход не подтверждён. Бой не завершён: продолжи с последнего сохранённого хода. Код: " + error
 	refresh("fight")
 
 func submit_battle_replay(ticket: Dictionary, frames: Array) -> Dictionary:

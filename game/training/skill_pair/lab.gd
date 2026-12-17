@@ -33,7 +33,7 @@ func start(origin: String, encounter: String = "fixture") -> bool:
 	if succeeded and layer.projection: _sync_lab(Vector2i.RIGHT)
 	return succeeded
 
-func begin_challenge(_ticket: Variant) -> bool:
+func begin_challenge(_ticket: Variant, _confirmed_frames: Array = [], _record: Callable = Callable()) -> bool:
 	return false
 
 func route_event(event: InputEvent) -> void:

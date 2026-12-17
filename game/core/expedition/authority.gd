@@ -115,6 +115,13 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 			s.boss_rules = cmd.get("boss_rules", "")
 			r = _meta(s,raw,key,"launch",{"seed":cmd.seed,"selection":cmd.selection,"insured":cmd.insured},ops)
 			if not r.ok: return r
+		"battle_open":
+			if not _shape(cmd,["kind","run_id","node","challenge"]) or s.phase != "battle" \
+					or cmd.run_id != s.graph.run_id or cmd.node != s.node or cmd.challenge != s.challenge:
+				return bad("wrong_challenge")
+			if s.get("open_battle","") == s.challenge:
+				return bad("battle_already_open")
+			s.open_battle = s.challenge
 		"enter","battle","secure":
 			if s.graph.is_empty() or cmd.get("run_id") != s.graph.run_id: return bad("wrong_run")
 			match cmd.kind:
@@ -189,4 +196,5 @@ static func view(s: Dictionary) -> Dictionary:
 		"contract_wins":s.contract_wins.duplicate(),"receipts":s.last_receipts.duplicate(true),
 		"owned":s.profile.payload.owned.duplicate(true),"pending":s.run.payload.pending.duplicate(true),
 		"loadout":s.run.payload.loadout.duplicate(true),"wear":s.profile.payload.wear.duplicate(true),
-		"threat":s.get("threat",0),"ticket":ticket(s)}
+		"threat":s.get("threat",0),"ticket":ticket(s),
+		"battle_resumable":s.phase=="battle" and s.get("open_battle","") == s.challenge}

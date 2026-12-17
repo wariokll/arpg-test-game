@@ -213,7 +213,19 @@ func _exercise() -> void:
 	check(not host.session.dispatch({"kind":"battle","run_id":token.run_id,"node":token.node,"challenge":token.challenge,"frames":[]}).ok,"empty replay cannot submit")
 	check(not host.session.dispatch({"kind":"battle","run_id":token.run_id,"node":token.node,"challenge":token.challenge,"frames":base_frames}).ok,"old tier inputs are not a valid new-tier terminal recording for this fixture")
 	check(bytes_in(live_root)==original,"invalid replays leave journal and Meta untouched")
-	var accepted := {"kind":"battle","run_id":token.run_id,"node":token.node,"challenge":token.challenge,"frames":higher_frames}
+	# The live Duel already published its opening warning. Continue from that
+	# saved prefix; a synthetic complete transcript cannot replace those ticks.
+	var progress: Dictionary = host.session.resume_battle(token)
+	check(progress.ok and progress.state==duel.snapshot,"actual Arena prefix is durable")
+	var remainder: Array = winning_frames_from("quarry_boss",progress.state)
+	check(not remainder.is_empty(),"guard/riposte continuation from the live warning")
+	var recorded := true
+	for frame in remainder:
+		if not host.session.record_battle_frame(frame,token).ok:
+			recorded=false
+			break
+	check(recorded,"all later frames accepted under the same authoritative ticket")
+	var accepted := {"kind":"battle","run_id":token.run_id,"node":token.node,"challenge":token.challenge,"frames":progress.frames+remainder}
 	host._on_terminal(accepted,duel)
 	check(host.last_submission.get("ok",false) and host.session.view().outcome=="boss_victory","real high-tier replay settles through Host -> Desk -> Coordinator")
 	var terminal := bytes_in(live_root)
