@@ -166,7 +166,11 @@ func interleave(pad:bool, slot:int)->void:
 	expect(edge_count(slot,V.PRESS)==2,"fresh front rearms one-shot")
 	if slot==6: expect(desk._effects==["thread_recalled"],"explicit second front recalls the previously held anchor")
 	proof(desk._state,desk._tape)
+	# These cases model independent physical presses. If a case ends held,
+	# release it at the gate before the next case starts a different fight.
 	desk._discard()
+	if pad: button(padcode,false)
+	else: key(keycode,false)
 
 func pause_edges(pad:bool)->void:
 	tap_key(KEY_ENTER)

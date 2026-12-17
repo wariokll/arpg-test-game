@@ -2,14 +2,39 @@ extends RefCounted
 ## Reuse the existing physical movement/aim adapter; only the action wire is V2.
 const Movement := preload("res://ui/duel/duel_input.gd")
 const V := preload("res://core/skills/skill_frames_v2.gd")
-const THREAD := V.LAST_OPTIONAL
-const MINE := V.FIRST_OPTIONAL + 1
-const KEY_SLOTS := {KEY_Q:THREAD, KEY_E:MINE, KEY_SPACE:V.SHARED_DASH, KEY_F:V.SHARED_LIGHT}
-const PAD_SLOTS := {JOY_BUTTON_RIGHT_SHOULDER:THREAD, JOY_BUTTON_Y:MINE, JOY_BUTTON_B:V.SHARED_DASH, JOY_BUTTON_A:V.SHARED_LIGHT}
+const KITS := {
+	"trapper":{"primary":"mine","special":"return_thread"},
+	"counter":{"primary":"guard","special":"stone_debt"},
+}
+const KEY_SHARED := {KEY_SPACE:V.SHARED_DASH, KEY_F:V.SHARED_LIGHT}
+const PAD_SHARED := {JOY_BUTTON_B:V.SHARED_DASH, JOY_BUTTON_A:V.SHARED_LIGHT}
+var _key_slots:=KEY_SHARED.duplicate()
+var _pad_slots:=PAD_SHARED.duplicate()
 var motion := Movement.new()
 var _held := {}
 var _queued: Array[int] = []
-var _blocked := {}
+# Shared by adapter generations in this screen. Keys are device/button IDs,
+# values have no skill slot, authority context, or accepted input history.
+var _blocked:Dictionary
+
+static func slots_for(origin:String)->Array:
+	if not KITS.has(origin): return []
+	var kit:Dictionary=KITS[origin]
+	return ["",kit.primary,"",kit.special]
+
+func _init(lock:V.Lock=null, physical_blocked:Dictionary={})->void:
+	_blocked=physical_blocked
+	if lock==null or not KITS.has(lock.origin_id()): return
+	var kit:Dictionary=KITS[lock.origin_id()]
+	# Derive bindings from the accepted lock, not from the displayed button.
+	for i in range(V.SLOT_COUNT):
+		var skill:=lock.skill_at(i)
+		if skill==kit.primary:
+			_key_slots[KEY_E]=V.FIRST_OPTIONAL+i
+			_pad_slots[JOY_BUTTON_Y]=V.FIRST_OPTIONAL+i
+		elif skill==kit.special:
+			_key_slots[KEY_Q]=V.FIRST_OPTIONAL+i
+			_pad_slots[JOY_BUTTON_RIGHT_SHOULDER]=V.FIRST_OPTIONAL+i
 
 func suspend() -> void:
 	# Held before pause is NOT a new press afterward. Gate each involved
@@ -23,16 +48,18 @@ func accept_event(ev: InputEvent, live := true) -> void:
 	if live: motion.accept_event(ev)
 	if ev is InputEventKey and not ev.echo:
 		var key: int = ev.physical_keycode if ev.physical_keycode else ev.keycode
-		if KEY_SLOTS.has(key):
-			_update("k"+str(key),KEY_SLOTS[key],ev.pressed,live)
-	elif ev is InputEventJoypadButton and PAD_SLOTS.has(ev.button_index):
-		_update("j"+str(ev.device)+":"+str(ev.button_index),PAD_SLOTS[ev.button_index],ev.pressed,live)
+		if KEY_SHARED.has(key) or key in [KEY_Q,KEY_E]:
+			_update("k%d:%d"%[ev.device,key],_key_slots.get(key,V.NONE),ev.pressed,live)
+	elif ev is InputEventJoypadButton:
+		var id:int=ev.button_index
+		if PAD_SHARED.has(id) or id in [JOY_BUTTON_Y,JOY_BUTTON_RIGHT_SHOULDER]:
+			_update("j%d:%d"%[ev.device,id],_pad_slots.get(id,V.NONE),ev.pressed,live)
 	elif ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_LEFT:
-		_update("m1",V.SHARED_LIGHT,ev.pressed,live)
+		_update("m%d:%d"%[ev.device,ev.button_index],V.SHARED_LIGHT,ev.pressed,live)
 
 func _update(binding: String, slot: int, down: bool, live: bool) -> void:
 	if down:
-		if not live:
+		if not live or slot==V.NONE:
 			_blocked[binding]=true
 			return
 		if _blocked.has(binding): return
