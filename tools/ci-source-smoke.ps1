@@ -1,0 +1,78 @@
+#requires -Version 7.0
+# Called with the verified console binary plus a private runner directory.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Godot, [Parameter(Mandatory)][string]$Scratch)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$Godot = (Get-Item -LiteralPath $Godot).FullName
+$Scratch = (Get-Item -LiteralPath $Scratch).FullName
+$repo = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
+$staging = (New-Item -ItemType Directory -Path (Join-Path $Scratch 'source')).FullName
+$game = Join-Path $staging 'game'
+# Keep the profile and ledger outside the source parent; the game's save guard requires this.
+# Work in a clean source copy; editor import never mutates the checkout.
+Copy-Item -Recurse -LiteralPath (Join-Path $repo 'game') -Destination $game
+$profileDir = Join-Path $Scratch 'profile'
+$childEnv = @{
+    HOME=$profileDir; USERPROFILE=$profileDir; APPDATA=(Join-Path $profileDir 'Roaming')
+    LOCALAPPDATA=(Join-Path $profileDir 'Local'); TEMP=(Join-Path $Scratch 'tmp'); TMP=(Join-Path $Scratch 'tmp')
+    XDG_CONFIG_HOME=(Join-Path $profileDir 'config'); XDG_CACHE_HOME=(Join-Path $profileDir 'cache')
+    XDG_DATA_HOME=(Join-Path $profileDir 'data')
+}
+foreach ($dir in ($childEnv.Values | Sort-Object -Unique)) { $null = [IO.Directory]::CreateDirectory($dir) }
+
+function Probe([string]$label, [string[]]$argv, [string]$marker = '') {
+    $si = [Diagnostics.ProcessStartInfo]::new()
+    $si.FileName = $Godot
+    $si.WorkingDirectory = $Scratch
+    $si.UseShellExecute = $false
+    $si.RedirectStandardOutput = $true
+    $si.RedirectStandardError = $true
+    $si.StandardOutputEncoding = $si.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+    # No Git credentials, tokens or workflow control files are passed to game scripts.
+    $si.Environment.Clear()
+    foreach ($k in 'SystemRoot','WINDIR','SystemDrive','ComSpec','Path','PATHEXT','OS','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE','LANG') {
+        $v = [Environment]::GetEnvironmentVariable($k)
+        if ($v) { $si.Environment[$k] = $v }
+    }
+    foreach ($kv in $childEnv.GetEnumerator()) { $si.Environment[$kv.Key] = $kv.Value }
+    foreach ($arg in $argv) { $si.ArgumentList.Add($arg) }
+    $p = [Diagnostics.Process]::new()
+    $p.StartInfo = $si
+    try {
+        if (-not $p.Start()) { throw "Cannot start $label" }
+        $stdout = $p.StandardOutput.ReadToEndAsync()
+        $stderr = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit(120000)) {
+            try { $p.Kill($true) } catch { Write-Warning "Could not stop $label process tree: $_" }
+            throw "$label exceeded 120 seconds"
+        }
+        $out = $stdout.GetAwaiter().GetResult()
+        $err = $stderr.GetAwaiter().GetResult()
+        $exitCode = $p.ExitCode
+    } finally { $p.Dispose() }
+    $lines = @(($out + "`n" + $err) -split '\r?\n' | ForEach-Object { ($_ -replace '\x1b\[[0-9;]*m','').TrimEnd() })
+    Write-Host "[$label] exit=$exitCode"
+    foreach ($line in $lines) { if ($line) { Write-Host "[$label] $line" } }
+    if ($exitCode -ne 0) { throw "$label exited $exitCode" }
+    if ($lines -match '^\s*(?:SCRIPT ERROR|ERROR):') { throw "$label reported engine/script errors" }
+    if ($marker -and -not ($lines -cmatch $marker)) { throw "$label missing success marker: $marker" }
+}
+
+$bootstrap = Join-Path $repo 'tests/bootstrap.gd'
+$hostTest = Join-Path $repo 'tests/host_expedition.gd'
+$pack = Join-Path $Scratch 'windows smoke.pck'
+Probe version @('--version') '^4\.8\.stable\.official\.6b1d9928d$'
+Probe import @('--headless','--path',$game,'--editor','--import','--quit')
+foreach ($mode in 'raw','pack') {
+    if ($mode -eq 'raw') {
+        $project = @('--headless','--path',$game)
+    } else {
+        Probe export @('--headless','--path',$game,'--export-pack','Windows pack smoke',$pack)
+        if ((Get-Item -LiteralPath $pack).Length -le 0) { throw 'Empty Windows smoke PCK' }
+        $project = @('--headless','--main-pack',$pack)
+    }
+    $ledger = (New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode ledger")).FullName.Replace('\','/')
+    Probe "$mode-bootstrap" ($project + @('--script',$bootstrap)) '^BOOTSTRAP PASS$'
+    Probe "$mode-host" ($project + @('--script',$hostTest,'--',$ledger)) '^HOST EXPEDITION checks=[1-9][0-9]* failures=0 ticks=[1-9][0-9]*$'
+}

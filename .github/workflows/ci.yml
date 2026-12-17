@@ -1,7 +1,13 @@
 name: Godot headless
 on:
   push:
+    paths-ignore:
+      - 'docs/STATUS.md'
+      - 'docs/STATUS_LOG.md'
   pull_request:
+    paths-ignore:
+      - 'docs/STATUS.md'
+      - 'docs/STATUS_LOG.md'
 permissions:
   contents: read
 jobs:
@@ -32,3 +38,15 @@ jobs:
           test "$(godot --version)" = "4.8.stable.official.6b1d9928d"
           bash tools/test.sh
           bash tools/build-check.sh
+
+  windows-source:
+    name: Windows native source and mounted pack
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify engine, bootstrap and expedition (source + private PCK)
+        shell: pwsh
+        run: ./tools/ci-windows.ps1

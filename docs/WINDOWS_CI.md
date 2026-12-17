@@ -1,0 +1,9 @@
+# Native Windows source smoke
+
+The `windows-source` job in `.github/workflows/ci.yml` runs on a fresh GitHub-hosted **windows-2025 x64** runner. It has only `contents: read`; checkout does not persist credentials. No secrets, Git writes, release, executable export or artifact uploads are required.
+
+Pinned input: [Godot 4.8 stable release](https://github.com/godotengine/godot-builds/releases/tag/4.8-stable), asset `Godot_v4.8-stable_win64.exe.zip`. The [official release API](https://api.github.com/repos/godotengine/godot-builds/releases/tags/4.8-stable) records SHA-256 `a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001`. The job validates the entire archive before extracting the console launcher **and** its matching executable; it then verifies version `4.8.stable.official.6b1d9928d`.
+
+The job imports a temporary copy of the project and runs `tests/bootstrap.gd` and `tests/host_expedition.gd` twice: once from source, once from a freshly exported Windows PCK mounted outside the project. Each host run gets a different empty ledger directory; the test reopens its expedition from disk. The editor and game have a disposable profile, cache and temporary paths, and do not receive Actions tokens or control-file variables. Logs, process status and exact marker checks appear in the job output; private scratch data is removed at the end. A nonzero exit, an engine/script error, missing marker, timeout, mismatched engine version or invalid archive fails the job.
+
+This is native **headless** integration, not a portable release or a GPU, frame-rate, audio or physical-input test. Linux CI separately runs the broader Bash suite (including POSIX process-kill cases); those cases do not run on Windows. See [Godot command-line reference](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html).
