@@ -1,0 +1,328 @@
+{
+  "effects": [
+    {
+      "amount": 1,
+      "arm_ticks": 0,
+      "duration_ticks": 0,
+      "effect_ids": [],
+      "id": "blade_contact",
+      "max_stacks": 1,
+      "operation": "damage",
+      "schema": 1,
+      "stack_rule": "instant",
+      "tags": [
+        "melee"
+      ],
+      "trigger": "none"
+    },
+    {
+      "amount": 6,
+      "arm_ticks": 0,
+      "duration_ticks": 0,
+      "effect_ids": [],
+      "id": "counter_cut",
+      "max_stacks": 1,
+      "operation": "damage",
+      "schema": 1,
+      "stack_rule": "instant",
+      "tags": [
+        "counter",
+        "melee"
+      ],
+      "trigger": "none"
+    },
+    {
+      "amount": 0,
+      "arm_ticks": 0,
+      "duration_ticks": 9,
+      "effect_ids": [],
+      "id": "counter_window",
+      "max_stacks": 1,
+      "operation": "window",
+      "schema": 1,
+      "stack_rule": "replace",
+      "tags": [
+        "counter"
+      ],
+      "trigger": "none"
+    },
+    {
+      "amount": 96,
+      "arm_ticks": 0,
+      "duration_ticks": 0,
+      "effect_ids": [],
+      "id": "force_back",
+      "max_stacks": 1,
+      "operation": "push",
+      "schema": 1,
+      "stack_rule": "instant",
+      "tags": [
+        "displace"
+      ],
+      "trigger": "none"
+    },
+    {
+      "amount": 0,
+      "arm_ticks": 8,
+      "duration_ticks": 130,
+      "effect_ids": [
+        "mine_burst"
+      ],
+      "id": "laid_mine",
+      "max_stacks": 1,
+      "operation": "device",
+      "schema": 1,
+      "stack_rule": "replace",
+      "tags": [
+        "area",
+        "trap"
+      ],
+      "trigger": "on_enter"
+    },
+    {
+      "amount": 6,
+      "arm_ticks": 0,
+      "duration_ticks": 0,
+      "effect_ids": [],
+      "id": "mine_burst",
+      "max_stacks": 1,
+      "operation": "damage",
+      "schema": 1,
+      "stack_rule": "instant",
+      "tags": [
+        "area",
+        "trap"
+      ],
+      "trigger": "none"
+    },
+    {
+      "amount": 0,
+      "arm_ticks": 0,
+      "duration_ticks": 3,
+      "effect_ids": [
+        "counter_window"
+      ],
+      "id": "parry_stance",
+      "max_stacks": 1,
+      "operation": "guard",
+      "schema": 1,
+      "stack_rule": "replace",
+      "tags": [
+        "counter",
+        "defence"
+      ],
+      "trigger": "on_guard"
+    },
+    {
+      "amount": 6,
+      "arm_ticks": 0,
+      "duration_ticks": 0,
+      "effect_ids": [],
+      "id": "slam_impact",
+      "max_stacks": 1,
+      "operation": "damage",
+      "schema": 1,
+      "stack_rule": "instant",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "trigger": "none"
+    },
+    {
+      "amount": 0,
+      "arm_ticks": 0,
+      "duration_ticks": 3,
+      "effect_ids": [],
+      "id": "swift_step",
+      "max_stacks": 1,
+      "operation": "evade",
+      "schema": 1,
+      "stack_rule": "replace",
+      "tags": [
+        "defence",
+        "movement"
+      ],
+      "trigger": "none"
+    },
+    {
+      "amount": 0,
+      "arm_ticks": 0,
+      "duration_ticks": 20,
+      "effect_ids": [],
+      "id": "thread_snare",
+      "max_stacks": 1,
+      "operation": "root",
+      "schema": 1,
+      "stack_rule": "replace",
+      "tags": [
+        "control"
+      ],
+      "trigger": "none"
+    }
+  ],
+  "enemies": [
+    {
+      "active_ticks": 10,
+      "id": "loom_keeper",
+      "recovery_ticks": 36,
+      "role": "controller",
+      "schema": 1,
+      "shape": "strip",
+      "skill_id": "thread_lane",
+      "tags": [
+        "area",
+        "control"
+      ],
+      "telegraph_ticks": 30,
+      "threat_modifiers": []
+    },
+    {
+      "active_ticks": 3,
+      "id": "sentinel",
+      "recovery_ticks": 26,
+      "role": "duelist",
+      "schema": 1,
+      "shape": "disk",
+      "skill_id": "sentinel_slam",
+      "tags": [
+        "kinetic",
+        "melee"
+      ],
+      "telegraph_ticks": 18,
+      "threat_modifiers": []
+    }
+  ],
+  "schema": 1,
+  "skills": [
+    {
+      "activation": "dash",
+      "consume_status_ids": [],
+      "cooldown_ticks": 25,
+      "cost": 0,
+      "effect_ids": [
+        "swift_step"
+      ],
+      "id": "dash",
+      "schema": 1,
+      "shape": "self",
+      "tags": [
+        "defence",
+        "movement"
+      ]
+    },
+    {
+      "activation": "brace",
+      "consume_status_ids": [],
+      "cooldown_ticks": 16,
+      "cost": 0,
+      "effect_ids": [
+        "parry_stance"
+      ],
+      "id": "guard",
+      "schema": 1,
+      "shape": "self",
+      "tags": [
+        "counter",
+        "defence"
+      ]
+    },
+    {
+      "activation": "strike",
+      "consume_status_ids": [],
+      "cooldown_ticks": 16,
+      "cost": 0,
+      "effect_ids": [
+        "blade_contact"
+      ],
+      "id": "light",
+      "schema": 1,
+      "shape": "arc",
+      "tags": [
+        "melee"
+      ]
+    },
+    {
+      "activation": "plant",
+      "consume_status_ids": [],
+      "cooldown_ticks": 24,
+      "cost": 0,
+      "effect_ids": [
+        "laid_mine"
+      ],
+      "id": "mine",
+      "schema": 1,
+      "shape": "point",
+      "tags": [
+        "area",
+        "trap"
+      ]
+    },
+    {
+      "activation": "follow_up",
+      "consume_status_ids": [
+        "counter_window"
+      ],
+      "cooldown_ticks": 16,
+      "cost": 0,
+      "effect_ids": [
+        "counter_cut"
+      ],
+      "id": "riposte",
+      "schema": 1,
+      "shape": "arc",
+      "tags": [
+        "counter",
+        "melee"
+      ]
+    },
+    {
+      "activation": "telegraph",
+      "consume_status_ids": [],
+      "cooldown_ticks": 47,
+      "cost": 0,
+      "effect_ids": [
+        "slam_impact"
+      ],
+      "id": "sentinel_slam",
+      "schema": 1,
+      "shape": "disk",
+      "tags": [
+        "area",
+        "kinetic"
+      ]
+    },
+    {
+      "activation": "shove",
+      "consume_status_ids": [],
+      "cooldown_ticks": 30,
+      "cost": 3,
+      "effect_ids": [
+        "force_back"
+      ],
+      "id": "shove",
+      "schema": 1,
+      "shape": "arc",
+      "tags": [
+        "displace",
+        "melee"
+      ]
+    },
+    {
+      "activation": "telegraph",
+      "consume_status_ids": [],
+      "cooldown_ticks": 76,
+      "cost": 0,
+      "effect_ids": [
+        "thread_snare"
+      ],
+      "id": "thread_lane",
+      "schema": 1,
+      "shape": "strip",
+      "tags": [
+        "area",
+        "control"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "records": [
+    {
+      "schema": 1,
+      "id": "blade_contact",
+      "tags": [
+        "melee"
+      ],
+      "operation": "damage",
+      "amount": 1,
+      "duration_ticks": 0,
+      "arm_ticks": 0,
+      "stack_rule": "instant",
+      "max_stacks": 1,
+      "trigger": "none",
+      "effect_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "parry_stance",
+      "tags": [
+        "counter",
+        "defence"
+      ],
+      "operation": "guard",
+      "amount": 0,
+      "duration_ticks": 3,
+      "arm_ticks": 0,
+      "stack_rule": "replace",
+      "max_stacks": 1,
+      "trigger": "on_guard",
+      "effect_ids": [
+        "counter_window"
+      ]
+    },
+    {
+      "schema": 1,
+      "id": "counter_window",
+      "tags": [
+        "counter"
+      ],
+      "operation": "window",
+      "amount": 0,
+      "duration_ticks": 9,
+      "arm_ticks": 0,
+      "stack_rule": "replace",
+      "max_stacks": 1,
+      "trigger": "none",
+      "effect_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "counter_cut",
+      "tags": [
+        "counter",
+        "melee"
+      ],
+      "operation": "damage",
+      "amount": 6,
+      "duration_ticks": 0,
+      "arm_ticks": 0,
+      "stack_rule": "instant",
+      "max_stacks": 1,
+      "trigger": "none",
+      "effect_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "laid_mine",
+      "tags": [
+        "trap",
+        "area"
+      ],
+      "operation": "device",
+      "amount": 0,
+      "duration_ticks": 130,
+      "arm_ticks": 8,
+      "stack_rule": "replace",
+      "max_stacks": 1,
+      "trigger": "on_enter",
+      "effect_ids": [
+        "mine_burst"
+      ]
+    },
+    {
+      "schema": 1,
+      "id": "mine_burst",
+      "tags": [
+        "trap",
+        "area"
+      ],
+      "operation": "damage",
+      "amount": 6,
+      "duration_ticks": 0,
+      "arm_ticks": 0,
+      "stack_rule": "instant",
+      "max_stacks": 1,
+      "trigger": "none",
+      "effect_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "swift_step",
+      "tags": [
+        "defence",
+        "movement"
+      ],
+      "operation": "evade",
+      "amount": 0,
+      "duration_ticks": 3,
+      "arm_ticks": 0,
+      "stack_rule": "replace",
+      "max_stacks": 1,
+      "trigger": "none",
+      "effect_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "force_back",
+      "tags": [
+        "displace"
+      ],
+      "operation": "push",
+      "amount": 96,
+      "duration_ticks": 0,
+      "arm_ticks": 0,
+      "stack_rule": "instant",
+      "max_stacks": 1,
+      "trigger": "none",
+      "effect_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "slam_impact",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "operation": "damage",
+      "amount": 6,
+      "duration_ticks": 0,
+      "arm_ticks": 0,
+      "stack_rule": "instant",
+      "max_stacks": 1,
+      "trigger": "none",
+      "effect_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "thread_snare",
+      "tags": [
+        "control"
+      ],
+      "operation": "root",
+      "amount": 0,
+      "duration_ticks": 20,
+      "arm_ticks": 0,
+      "stack_rule": "replace",
+      "max_stacks": 1,
+      "trigger": "none",
+      "effect_ids": []
+    }
+  ]
+}

@@ -1,0 +1,338 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ARPG normalized gameplay catalog v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 1
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema": {
+            "type": "integer",
+            "const": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "area",
+                "control",
+                "counter",
+                "displace",
+                "guard",
+                "kinetic",
+                "melee",
+                "precision",
+                "trap",
+                "movement",
+                "defence"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true
+          },
+          "activation": {
+            "type": "string",
+            "enum": [
+              "strike",
+              "brace",
+              "plant",
+              "shove",
+              "follow_up",
+              "dash",
+              "telegraph"
+            ]
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "cooldown_ticks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "arc",
+              "point",
+              "disk",
+              "strip",
+              "self"
+            ]
+          },
+          "effect_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,47}$"
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true
+          },
+          "consume_status_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,47}$"
+            },
+            "minItems": 0,
+            "maxItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "schema",
+          "id",
+          "tags",
+          "activation",
+          "cost",
+          "cooldown_ticks",
+          "shape",
+          "effect_ids",
+          "consume_status_ids"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 512,
+      "uniqueItems": false
+    },
+    "effects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema": {
+            "type": "integer",
+            "const": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "area",
+                "control",
+                "counter",
+                "displace",
+                "guard",
+                "kinetic",
+                "melee",
+                "precision",
+                "trap",
+                "movement",
+                "defence"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "damage",
+              "guard",
+              "device",
+              "root",
+              "push",
+              "window",
+              "evade"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "arm_ticks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600
+          },
+          "duration_ticks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600
+          },
+          "stack_rule": {
+            "type": "string",
+            "enum": [
+              "instant",
+              "replace"
+            ]
+          },
+          "max_stacks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "none",
+              "on_guard",
+              "on_enter"
+            ]
+          },
+          "effect_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,47}$"
+            },
+            "minItems": 0,
+            "maxItems": 8,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "schema",
+          "id",
+          "tags",
+          "operation",
+          "amount",
+          "arm_ticks",
+          "duration_ticks",
+          "stack_rule",
+          "max_stacks",
+          "trigger",
+          "effect_ids"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 512,
+      "uniqueItems": false
+    },
+    "enemies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema": {
+            "type": "integer",
+            "const": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "area",
+                "control",
+                "counter",
+                "displace",
+                "guard",
+                "kinetic",
+                "melee",
+                "precision",
+                "trap",
+                "movement",
+                "defence"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "duelist",
+              "controller"
+            ]
+          },
+          "telegraph_ticks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "arc",
+              "point",
+              "disk",
+              "strip",
+              "self"
+            ]
+          },
+          "active_ticks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "recovery_ticks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "threat_modifiers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "second_lane",
+                "delayed_strike"
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 2,
+            "uniqueItems": true
+          },
+          "skill_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,47}$"
+          }
+        },
+        "required": [
+          "schema",
+          "id",
+          "tags",
+          "role",
+          "telegraph_ticks",
+          "shape",
+          "active_ticks",
+          "recovery_ticks",
+          "threat_modifiers",
+          "skill_id"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 512,
+      "uniqueItems": false
+    }
+  },
+  "required": [
+    "schema",
+    "skills",
+    "effects",
+    "enemies"
+  ]
+}

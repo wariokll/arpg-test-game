@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "records": [
+    {
+      "schema": 1,
+      "id": "light",
+      "tags": [
+        "melee"
+      ],
+      "activation": "strike",
+      "cost": 0,
+      "cooldown_ticks": 16,
+      "shape": "arc",
+      "effect_ids": [
+        "blade_contact"
+      ],
+      "consume_status_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "guard",
+      "tags": [
+        "counter",
+        "defence"
+      ],
+      "activation": "brace",
+      "cost": 0,
+      "cooldown_ticks": 16,
+      "shape": "self",
+      "effect_ids": [
+        "parry_stance"
+      ],
+      "consume_status_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "riposte",
+      "tags": [
+        "counter",
+        "melee"
+      ],
+      "activation": "follow_up",
+      "cost": 0,
+      "cooldown_ticks": 16,
+      "shape": "arc",
+      "effect_ids": [
+        "counter_cut"
+      ],
+      "consume_status_ids": [
+        "counter_window"
+      ]
+    },
+    {
+      "schema": 1,
+      "id": "mine",
+      "tags": [
+        "trap",
+        "area"
+      ],
+      "activation": "plant",
+      "cost": 0,
+      "cooldown_ticks": 24,
+      "shape": "point",
+      "effect_ids": [
+        "laid_mine"
+      ],
+      "consume_status_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "dash",
+      "tags": [
+        "movement",
+        "defence"
+      ],
+      "activation": "dash",
+      "cost": 0,
+      "cooldown_ticks": 25,
+      "shape": "self",
+      "effect_ids": [
+        "swift_step"
+      ],
+      "consume_status_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "shove",
+      "tags": [
+        "melee",
+        "displace"
+      ],
+      "activation": "shove",
+      "cost": 3,
+      "cooldown_ticks": 30,
+      "shape": "arc",
+      "effect_ids": [
+        "force_back"
+      ],
+      "consume_status_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "sentinel_slam",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "activation": "telegraph",
+      "cost": 0,
+      "cooldown_ticks": 47,
+      "shape": "disk",
+      "effect_ids": [
+        "slam_impact"
+      ],
+      "consume_status_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "thread_lane",
+      "tags": [
+        "area",
+        "control"
+      ],
+      "activation": "telegraph",
+      "cost": 0,
+      "cooldown_ticks": 76,
+      "shape": "strip",
+      "effect_ids": [
+        "thread_snare"
+      ],
+      "consume_status_ids": []
+    }
+  ]
+}

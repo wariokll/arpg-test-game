@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "records": [
+    {
+      "schema": 1,
+      "id": "sentinel",
+      "tags": [
+        "melee",
+        "kinetic"
+      ],
+      "role": "duelist",
+      "telegraph_ticks": 18,
+      "shape": "disk",
+      "active_ticks": 3,
+      "recovery_ticks": 26,
+      "skill_id": "sentinel_slam",
+      "threat_modifiers": []
+    },
+    {
+      "schema": 1,
+      "id": "loom_keeper",
+      "tags": [
+        "control",
+        "area"
+      ],
+      "role": "controller",
+      "telegraph_ticks": 30,
+      "shape": "strip",
+      "active_ticks": 10,
+      "recovery_ticks": 36,
+      "skill_id": "thread_lane",
+      "threat_modifiers": []
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "tags": ["expedition", "relic", "tool"],
+  "axes": ["timing", "range", "sustain", "guard"],
+  "pools": ["handling", "finish"],
+  "rules": ["counterpulse", "trap_fan"],
+  "bases": [
+    {"id":"echo_seal","slot":"relic","tags":["expedition","relic"],"budget":8,"base_stats":{"vitality":3,"strike":2,"guard":2,"speed":1},"capacity":2,"rarity":"signature","level":1,"pools":["handling","finish"],"rule_id":"counterpulse"},
+    {"id":"angle_lens","slot":"relic","tags":["expedition","relic"],"budget":8,"base_stats":{"vitality":3,"strike":2,"guard":2,"speed":1},"capacity":2,"rarity":"signature","level":1,"pools":["handling","finish"],"rule_id":"trap_fan"},
+    {"id":"wayfarer_token","slot":"relic","tags":["expedition","relic"],"budget":8,"base_stats":{"vitality":3,"strike":2,"guard":2,"speed":1},"capacity":2,"rarity":"standard","level":1,"pools":["handling","finish"],"rule_id":""},
+    {"id":"trail_staff","slot":"main_hand","tags":["expedition","tool"],"budget":5,"base_stats":{"vitality":1,"strike":3,"guard":1,"speed":0},"capacity":0,"rarity":"standard","level":1,"pools":["handling","finish"],"rule_id":""}
+  ],
+  "affixes": [
+    {"id":"steady","pool":"handling","tags":["expedition"],"axis":"timing","weight":3,"min":1,"max":3,"excludes":["braced"],"rule_id":""},
+    {"id":"long_reach","pool":"handling","tags":["relic"],"axis":"range","weight":1,"min":1,"max":3,"excludes":[],"rule_id":""},
+    {"id":"tempered","pool":"finish","tags":["expedition"],"axis":"sustain","weight":2,"min":1,"max":2,"excludes":[],"rule_id":""},
+    {"id":"braced","pool":"finish","tags":["relic"],"axis":"guard","weight":1,"min":1,"max":2,"excludes":[],"rule_id":""}
+  ]
+}
