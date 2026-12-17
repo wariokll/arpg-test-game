@@ -5,6 +5,8 @@ const C = preload("res://core/combat/fixture_combat.gd")
 const I = preload("res://core/items/items.gd")
 const M = preload("res://core/meta/expedition.gd")
 const ADAPTER := "sluice_duel_elite_v1"
+# Deliberately not ADAPTER: never invalidate legacy genesis, hashes, or Meta operation IDs.
+const BOSS_RULES := "quarry_boss_v1"
 
 static func digest(v: Variant) -> String:
 	return JSON.stringify(v,"",true,true).sha256_text()
@@ -44,7 +46,10 @@ static func _drops(s: Dictionary, raw: Dictionary) -> Array:
 	return out
 
 static func encounter(s: Dictionary) -> String:
-	return "quarry_elite" if s.graph.nodes[s.node].role in ["elite","boss"] else "fixture"
+	var role: String = s.graph.nodes[s.node].role
+	if role == "boss" and s.get("boss_rules", "") == BOSS_RULES:
+		return "quarry_boss"
+	return "quarry_elite" if role in ["elite","boss"] else "fixture"
 
 static func _challenge(s: Dictionary) -> String:
 	return digest([ADAPTER,s.graph.version,encounter(s),s.graph.run_id,s.graph.seed,s.archetype,s.path,s.attempt,s.run.payload.loadout])
@@ -66,12 +71,17 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 	var r: Dictionary
 	match cmd.get("kind"):
 		"launch":
-			if not _shape(cmd,["kind","run_id","seed","archetype","selection","insured"]) or not cmd.run_id is String or not cmd.seed is int or not cmd.archetype is String or cmd.archetype not in ["counter","trapper"] or not cmd.selection is Dictionary or not cmd.insured is String:
+			var keys := ["kind","run_id","seed","archetype","selection","insured"]
+			if cmd.has("boss_rules"):
+				if typeof(cmd.boss_rules) != TYPE_STRING or cmd.boss_rules != BOSS_RULES: return bad("launch_shape")
+				keys.append("boss_rules")
+			if not _shape(cmd,keys) or not cmd.run_id is String or not cmd.seed is int or not cmd.archetype is String or cmd.archetype not in ["counter","trapper"] or not cmd.selection is Dictionary or not cmd.insured is String:
 				return bad("launch_shape")
 			if s.phase not in ["hub","finished"]: return bad("run_active")
 			s.graph = W.for_run(cmd.run_id,cmd.seed)
 			if s.graph.is_empty(): return bad("run_identity")
 			s.merge({"phase":"choose","path":[],"node":s.graph.start,"archetype":cmd.archetype,"challenge":"","outcome":"","last_battle":"","attempt":0,"items":[]},true)
+			s.boss_rules = cmd.get("boss_rules", "")
 			r = _meta(s,raw,key,"launch",{"seed":cmd.seed,"selection":cmd.selection,"insured":cmd.insured},ops)
 			if not r.ok: return r
 		"enter","battle","secure":

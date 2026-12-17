@@ -100,3 +100,48 @@ fixed positive-Y dodge plus held attack. This ablation beat the training
 fixture but loses to this elite; ordinary attacks still remove HP. It is one
 specific comparison, not proof of build balance, human readability, campaign
 duration, or that all possible basic-attack strategies lose.
+
+## Opt-in encounter: Quarry boss
+
+`initial_state(origin, "quarry_boss", threat)` and
+`replay(origin, frames, "quarry_boss", threat)` use the same fixed 60 Hz
+InputFrame, movement, guard, riposte, mine and hit order, with a 30-HP opponent.
+Only this encounter accepts strict integer threat 1; threat 0 is the default.
+The caller must pin the threat alongside the encounter and origin when
+recording, restarting, or verifying an attempt. It is not an arbitrary
+modifier, and no gear or other meta state enters this encounter.
+
+| Threat | Phase 1 (normal approach) | Phase 2 (from flank) |
+|---|---|---|
+| 0 | Disk, crosscut | Lunge, disk |
+| 1 | Crosscut, disk | Lunge, crosscut |
+
+The boss changes phases at or below 18 HP after finishing recovery of the
+current two-pattern phrase. It never replaces a previously published danger
+area in warning or active time. `phase_shift` carries a destination; during
+`relocate` the boss traverses safely to world (640,−512) at a fixed speed and
+emits `reposition` only once on arrival. It subsequently uses that anchor to
+approach and retreat. There is no damage area from the relocation itself.
+
+Lunge marks a forward strip from takeoff in the dominant cardinal approach
+direction; both heading and rectangle are locked on the warning event.
+`hazard` keeps the shared strip fields and adds `behavior="lunge"`,
+`heading_x`, `heading_y`. These allow an arrow distinct from the stationary
+crosscut: use the existing strip corners, not a generic cosmetic radius.
+After 28 warning ticks (catalogue data), the active window starts, and the
+actor advances 48 fixed units per active tick, clamped to the arena. Movement
+and hostile hit tests never travel beyond that announced corridor. To avoid
+it, clear the **short** axis (or use legal dash/guard); its straight direction
+does not track a player after commitment. Guard followed by a correctly aimed
+attack or a pre-armed mine crossed during its approach/lunge remain valid.
+Phase, heading, warning/active interval and closed geometry are available to
+an integrating presenter. The current host and UI were not changed by this
+increment or visually verified for the boss.
+
+Run `godot --headless --path game --script "$PWD/tests/combat_boss.gd"`. The
+test uses deterministic policies on two hand-defined threats; it verifies
+ordered detached replay, no geometry drift, shape/edge containment, no hidden
+hit while shifting, and exact one-shot transition events. The two expert
+policies win without a loadout; the old dodge-in-one-direction + held LIGHT
+control loses on this encounter despite dealing some normal damage. This is
+not a win-rate sample, human playtest, or general difficulty/balance result.

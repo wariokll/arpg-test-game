@@ -45,6 +45,21 @@
       "shape": "strip",
       "skill_id": "quarry_crosscut",
       "threat_modifiers": []
+    },
+    {
+      "schema": 1,
+      "id": "quarry_boss_lunge",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "role": "duelist",
+      "telegraph_ticks": 28,
+      "active_ticks": 4,
+      "recovery_ticks": 23,
+      "shape": "strip",
+      "skill_id": "quarry_impale",
+      "threat_modifiers": []
     }
   ]
 }

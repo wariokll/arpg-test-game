@@ -29,8 +29,10 @@ func inputs(origin:String,context:String,win:bool) -> Array:
 		var zone:=C.hazard(s)
 		if win:
 			if s.phase=="warning" and t==zone.from_tick: act=C.GUARD
-			elif t<s.riposte_until: act=C.LIGHT
-		var f:={"tick":t,"actor_id":1,"move_x":0,"move_y":0,"aim_x":1,"aim_y":0,"action_bits":act}
+			elif t<s.riposte_until and (context!="quarry_boss" or s.phase!="active"): act=C.LIGHT
+		var ax := signi(s.enemy_x-s.x) if context=="quarry_boss" else 1
+		var ay := signi(s.enemy_y-s.y) if context=="quarry_boss" else 0
+		var f:={"tick":t,"actor_id":1,"move_x":0,"move_y":0,"aim_x":1 if ax==0 and ay==0 else ax,"aim_y":ay,"action_bits":act}
 		var r:=C.step(s,f)
 		if not r.ok: return []
 		arr.append(f)
@@ -78,16 +80,38 @@ func bad_tip_cases(root: String, catalog: Dictionary, tip_path: String):
 	check(not bad.ok and bad.error=="unmarked_event_projection_mismatch","cannot repair unmarked intent against already-advanced Meta")
 	check(DirAccess.rename_absolute(aside,last)==OK,"restore final test tip")
 
-func scenario(root:String, catalog:Dictionary, target:String, start_item:Dictionary):
+func route_fingerprints(root: String) -> Dictionary:
+	var fingerprints := {}
+	for name in DirAccess.get_files_at(root):
+		fingerprints[name] = FileAccess.get_sha256(root.path_join(name))
+	for name in DirAccess.get_files_at(root.path_join("ledger")):
+		var rel := "ledger/"+name
+		fingerprints[rel] = FileAccess.get_sha256(root.path_join(rel))
+	return fingerprints
+
+func scenario(root:String, catalog:Dictionary, target:String, start_item:Dictionary, legacy:bool=false):
 	var co=Co.new()
 	var opened:Dictionary=co.open_session(root,catalog,"scout",[start_item])
 	check(shape(opened),"open "+str(opened.get("error","")))
 	if not shape(opened): return
 	var run_id:="route_"+target
 	var launch:={"kind":"launch","run_id":run_id,"seed":59,"archetype":"counter","selection":{"relic_1":start_item.instance_id},"insured":""}
-	var v:Dictionary=co.dispatch(launch)
+	var attempted:=launch.duplicate()
+	attempted.boss_rules=Auth.BOSS_RULES
+	var rejected:Dictionary=co.dispatch(attempted)
+	check(not rejected.ok and rejected.error=="unexpected_boss_rules","client cannot set authority stamp")
+	attempted.boss_rules=true
+	check(not co.dispatch(attempted).ok,"typed external rules field rejected")
+	# Private _locked path reproduces the pre-upgrade launch command/journal
+	# representation without granting the live interface a downgrade option.
+	var v:Dictionary=co._locked(launch,false) if legacy else co.dispatch(launch)
 	check(shape(v) and v.phase=="choose" and v.choices.size()==2,"launch")
 	if not shape(v): return
+	var launch_file:=root.path_join("000001.event")
+	var saved_launch:=bytes_to_var(FileAccess.get_file_as_bytes(launch_file)) as Dictionary
+	check(saved_launch.data.command.get("boss_rules","")==("" if legacy else Auth.BOSS_RULES),"only new live launch persists stamp with its immutable intent")
+	var before_retry:=route_fingerprints(root)
+	check(co.dispatch(launch).retry and route_fingerprints(root)==before_retry,"original launch retry creates no new records")
 	check(not co.dispatch(enter(v,"breach")).ok and not co.dispatch(enter(v,"lift")).ok,"boss and cash-out not initially reachable")
 	var first:Dictionary=enter(v,v.choices[0].id)
 	v=co.dispatch(first)
@@ -159,6 +183,15 @@ func scenario(root:String, catalog:Dictionary, target:String, start_item:Diction
 		if not shape(v): return
 		var elite_drop:String=v.pending.keys()[0]
 		v=co.dispatch(enter(v,"breach"))
+		check(shape(v) and v.encounter==("quarry_elite" if legacy else "quarry_boss"),"server selects boss context pinned at launch")
+		if not shape(v): return
+		if not legacy:
+			var short_boss := {"kind":"battle","node":v.node,"run_id":v.run_id,"challenge":v.challenge,
+				"frames":inputs(v.archetype,"quarry_elite",true)}
+			check(not co.dispatch(short_boss).ok,"old elite replay cannot falsely complete current boss")
+			var unchanged := v.duplicate(true)
+			unchanged.erase("retry")
+			check(co.view()==unchanged,"failed weaker-model replay does not advance route or items")
 		var end:=battle(v,target=="boss_victory")
 		if target=="boss_victory":
 			co._stop_mid_boss_for_test=true
@@ -177,11 +210,13 @@ func scenario(root:String, catalog:Dictionary, target:String, start_item:Diction
 		else:
 			check(not v.owned.has(elite_drop) and not v.contract_wins.has(run_id) and v.wear.has(start_item.instance_id),"death loses actual pending item, wears relic, no contract")
 		check(co.dispatch(end).retry,"terminal retry")
+	var before_reopen:=route_fingerprints(root)
 	var fresh=Co.new()
 	var after:Dictionary=fresh.open_session(root,catalog,"scout")
+	check(route_fingerprints(root)==before_reopen,"reopen leaves existing route and Meta bytes unchanged")
 	var db:=Store.load(root.path_join("ledger"))
 	check(shape(after) and after.outcome==target and after.contract_wins==v.contract_wins and db.ok and db.profile.payload.owned==v.owned,"real Store load and replay agree after restart")
-	if target=="boss_victory":
+	if target=="boss_victory" and not legacy:
 		bad_tip_cases(root,catalog,root.path_join("000004.tip"))
 		var unlink:=DirAccess.open(root)
 		check(unlink.rename("000002.event","gap_test")==OK,"prepare gap fixture")
@@ -197,12 +232,12 @@ func _initialize():
 	var root:=args[0]
 	var raw:=Catalog.copy_v1()
 	var starter:=Items.roll(raw,2,"owned","echo_seal","source").item as Dictionary
-	for target in ["evacuated","dead","boss_victory"]:
+	for target in ["evacuated","dead","boss_victory","legacy_boss_victory"]:
 		var dir:=root.path_join(target)
 		if DirAccess.make_dir_absolute(dir)!=OK:
 			printerr("expected a new private directory")
 			quit(2)
 			return
-		scenario(dir,raw,target,starter)
+		scenario(dir,raw,"boss_victory" if target=="legacy_boss_victory" else target,starter,target=="legacy_boss_victory")
 	print("EXPEDITION AUTHORITY: %d checks, %d failures" % [checks,fails])
 	quit(1 if fails else 0)

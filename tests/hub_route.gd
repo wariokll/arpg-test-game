@@ -75,7 +75,7 @@ func fit(dims: Vector2i) -> void:
 	for b in hub._order:
 		expect(frame.encloses(b.get_global_rect()) and hub._scroll.get_global_rect().encloses(b.get_global_rect()), "visible row "+str(b.get_meta("hub_id"))+" at "+str(dims))
 		expect(b.size.y >= 44 and not b.text.is_empty(),"target size and label")
-	expect(frame.encloses(hub._layout.get_child(-1).get_global_rect()),"navigation help visible")
+	expect(frame.encloses(hub._layout.get_child(-1).get_global_rect()),"navigation help visible "+str(hub._stage)+" "+str(dims)+" "+str(hub._layout.get_child(-1).get_global_rect()))
 
 func settle() -> void:
 	await process_frame

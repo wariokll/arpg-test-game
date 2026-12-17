@@ -4,6 +4,8 @@ extends RefCounted
 
 const Elite := preload("res://core/combat/quarry_elite.gd")
 static var _elite_patterns := Elite.patterns()
+const Boss := preload("res://core/combat/quarry_boss.gd")
+static var _boss_patterns := Boss.patterns()
 
 const HZ := 60
 const SCALE := 256
@@ -34,17 +36,28 @@ const FIXTURE_PATTERN := {
 	"skill": "sentinel_slam", "damage": 6, "tags": ["area"],
 }
 
-static func initial_state(archetype: String, encounter: String = "fixture") -> Dictionary:
-	if archetype not in ["counter", "trapper"] or encounter not in ["fixture", "quarry_elite"]:
+static func initial_state(archetype: String, encounter: String = "fixture", threat: Variant = 0) -> Dictionary:
+	if archetype not in ["counter", "trapper"] or encounter not in ["fixture", "quarry_elite", "quarry_boss"]:
+		return {}
+	var tier := Boss.resolve_threat(threat)
+	if tier < 0 or (tier != 0 and encounter != "quarry_boss"):
 		return {}
 	if encounter == "quarry_elite" and _elite_patterns.size() != Elite.CYCLE.size():
 		return {}
+	if encounter == "quarry_boss" and _boss_patterns.size() != Boss.SCHEDULES.size():
+		return {}
 	var result := _base_state(archetype)
-	if encounter == "quarry_elite":
+	if encounter != "fixture":
 		result.encounter = encounter
 		result.pattern = 0
 		result.lane_along_y = true
 		result.enemy_hp = Elite.MAX_HP
+	if encounter == "quarry_boss":
+		result.enemy_hp = Boss.MAX_HP
+		result.boss_phase = 0
+		result.threat = tier
+		result.lunge_x = 0
+		result.lunge_y = 0
 	return result
 
 static func _base_state(archetype: String) -> Dictionary:
@@ -108,19 +121,32 @@ static func _valid_snapshot(s: Dictionary) -> bool:
 	if s.get("archetype") not in ["counter", "trapper"]:
 		return false
 	var expected := _base_state(s.archetype)
-	var elite := s.has("encounter")
-	if elite:
-		if s.encounter != "quarry_elite" or typeof(s.get("pattern")) != TYPE_INT \
-			or s.pattern < 0 or s.pattern >= _elite_patterns.size() \
-			or typeof(s.get("lane_along_y")) != TYPE_BOOL:
+	var advanced := s.has("encounter")
+	var boss: bool = s.get("encounter") == "quarry_boss"
+	if advanced:
+		if s.encounter not in ["quarry_elite", "quarry_boss"] or typeof(s.get("pattern")) != TYPE_INT \
+			or s.pattern < 0 or typeof(s.get("lane_along_y")) != TYPE_BOOL:
 			return false
-	if s.size() != expected.size() + (3 if elite else 0):
+		if boss:
+			var level := Boss.resolve_threat(s.get("threat"))
+			if level < 0 or level >= _boss_patterns.size() or typeof(s.get("boss_phase")) != TYPE_INT \
+				or s.boss_phase not in [0, 1] or s.pattern >= _boss_patterns[level][s.boss_phase].size():
+				return false
+			for k in ["lunge_x", "lunge_y"]:
+				if typeof(s.get(k)) != TYPE_INT or s[k] not in [-1, 0, 1]:
+					return false
+			if absi(s.lunge_x) + absi(s.lunge_y) > 1:
+				return false
+		elif s.pattern >= _elite_patterns.size():
+			return false
+	if s.size() != expected.size() + (7 if boss else (3 if advanced else 0)):
 		return false
 	for k: String in expected:
 		if typeof(s.get(k)) != typeof(expected[k]):
 			return false
 	for k in ["x", "y", "enemy_x", "enemy_y", "mine_x", "mine_y", "strike_x", "strike_y"]:
-		if s[k] < -LIMIT or s[k] > LIMIT:
+		var bounds := LIMIT + Boss.LUNGE_HALF_LENGTH if boss and k in ["strike_x", "strike_y"] else LIMIT
+		if s[k] < -bounds or s[k] > bounds:
 			return false
 	for k in ["tick", "warn_tick", "dash_ready", "dash_until", "guard_ready", "guard_until",
 			"riposte_until", "light_ready", "mine_ready", "mine_placed"]:
@@ -128,10 +154,10 @@ static func _valid_snapshot(s: Dictionary) -> bool:
 			return false
 	return s.schema == 1 and s.tick >= 0 and s.tick <= MAX_TICK \
 		and (s.tick != MAX_TICK or s.outcome != "running") \
-		and s.hp >= 0 and s.hp <= 12 and s.enemy_hp >= 0 and s.enemy_hp <= (Elite.MAX_HP if elite else 12) \
+		and s.hp >= 0 and s.hp <= 12 and s.enemy_hp >= 0 and s.enemy_hp <= (Boss.MAX_HP if boss else (Elite.MAX_HP if advanced else 12)) \
 		and s.prev_action in [0, LIGHT, DASH, GUARD, PLACE] \
 		and s.dash_x in [-92, -65, 0, 65, 92] and s.dash_y in [-92, -65, 0, 65, 92] \
-		and s.phase in ["approach", "warning", "active", "recover"] \
+		and (s.phase in ["approach", "warning", "active", "recover"] or (boss and s.boss_phase == 1 and s.phase == "relocate")) \
 		and s.outcome in ["running", "victory", "death", "draw"]
 
 static func step(state: Dictionary, frame: Variant) -> Dictionary:
@@ -191,11 +217,23 @@ static func _input(s: Dictionary, f: Dictionary, e: Array) -> void:
 		_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap"])
 
 static func _pattern(s: Dictionary) -> Dictionary:
-	return _elite_patterns[s.pattern] if s.has("encounter") else FIXTURE_PATTERN
+	match s.get("encounter"):
+		"quarry_boss": return _boss_patterns[s.threat][s.boss_phase][s.pattern]
+		"quarry_elite": return _elite_patterns[s.pattern]
+	return FIXTURE_PATTERN
 
 static func _enemy_motion(s: Dictionary, e: Array) -> void:
 	var t: int = s.tick
 	var p := _pattern(s)
+	var boss: bool = s.get("encounter") == "quarry_boss"
+	var home := Boss.FLANK if boss and s.boss_phase == 1 else Vector2i(960, 0)
+	if s.phase == "relocate":
+		_towards(s, home.x, home.y, 48, 34)
+		if s.enemy_x == home.x and s.enemy_y == home.y:
+			s.phase = "approach"
+			_emit(e, t, ENEMY, 0, "reposition", "", "quarry_flank_reached", 0, ["movement"])
+			e.back()["position"] = {"x": s.enemy_x, "y": s.enemy_y}
+		return
 	if s.phase == "approach":
 		_towards(s, s.x, s.y, 24, 17)
 		if _inside(s.enemy_x, s.enemy_y, s.x, s.y, 160):
@@ -204,7 +242,15 @@ static func _enemy_motion(s: Dictionary, e: Array) -> void:
 			s.strike_x = s.x
 			s.strike_y = s.y
 			s.strike_spent = false
-			if p.shape == "strip":
+			if p.skill == Boss.LUNGE_SKILL:
+				var dx: int = s.x - s.enemy_x
+				var dy: int = s.y - s.enemy_y
+				s.lane_along_y = absi(dy) > absi(dx)
+				s.lunge_x = 0 if s.lane_along_y else (-1 if dx == 0 else signi(dx))
+				s.lunge_y = signi(dy) if s.lane_along_y else 0
+				s.strike_x = s.enemy_x + s.lunge_x * Boss.LUNGE_HALF_LENGTH
+				s.strike_y = s.enemy_y + s.lunge_y * Boss.LUNGE_HALF_LENGTH
+			elif p.shape == "strip":
 				# Commit the perpendicular to the dominant approach axis once.
 				s.lane_along_y = absi(s.enemy_x - s.x) >= absi(s.enemy_y - s.y)
 			_emit(e, t, ENEMY, PLAYER, "warning", p.skill, "intent", 0, p.tags.duplicate())
@@ -214,11 +260,26 @@ static func _enemy_motion(s: Dictionary, e: Array) -> void:
 		_emit(e, t, ENEMY, PLAYER, "active", p.skill, "open", 0, p.tags.duplicate())
 	elif s.phase == "active" and t >= s.warn_tick + p.warning + p.active:
 		s.phase = "recover"
+	if s.phase == "active" and p.skill == Boss.LUNGE_SKILL:
+		# Movement begins only in the warned active corridor; neither the corridor
+		# nor the heading chases the player after commitment.
+		s.enemy_x = clampi(s.enemy_x + s.lunge_x * Boss.LUNGE_STEP, -LIMIT, LIMIT)
+		s.enemy_y = clampi(s.enemy_y + s.lunge_y * Boss.LUNGE_STEP, -LIMIT, LIMIT)
 	if s.phase == "recover":
-		_towards(s, 960, 0, 32, 23)
+		_towards(s, home.x, home.y, 32, 23)
 		if t >= s.warn_tick + p.warning + p.active + p.recovery:
 			s.phase = "approach"
-			if s.has("encounter"):
+			if boss:
+				var n: int = _boss_patterns[s.threat][s.boss_phase].size()
+				if s.boss_phase == 0 and s.pattern == n - 1 and s.enemy_hp <= Boss.SHIFT_HP:
+					s.boss_phase = 1
+					s.pattern = 0
+					s.phase = "relocate"
+					_emit(e, t, ENEMY, 0, "phase_shift", "", "quarry_frenzy", 1, ["phase"])
+					e.back()["destination"] = {"x": Boss.FLANK.x, "y": Boss.FLANK.y}
+				else:
+					s.pattern = (s.pattern + 1) % n
+			elif s.has("encounter"):
 				s.pattern = (s.pattern + 1) % _elite_patterns.size()
 
 ## A detached value copy of exact simulation geometry; interval [from, until).
@@ -230,6 +291,12 @@ static func hazard(s: Dictionary) -> Dictionary:
 		"from_tick": s.warn_tick + p.warning, "until_tick": s.warn_tick + p.warning + p.active}
 	if p.shape == "disk":
 		z.radius = STRIKE_RADIUS
+	elif p.skill == Boss.LUNGE_SKILL:
+		z.half_x = Boss.LUNGE_HALF_WIDTH if s.lane_along_y else Boss.LUNGE_HALF_LENGTH
+		z.half_y = Boss.LUNGE_HALF_LENGTH if s.lane_along_y else Boss.LUNGE_HALF_WIDTH
+		z.heading_x = s.lunge_x
+		z.heading_y = s.lunge_y
+		z.behavior = "lunge"
 	else:
 		z.half_x = Elite.STRIP_SHORT if s.lane_along_y else Elite.STRIP_LONG
 		z.half_y = Elite.STRIP_LONG if s.lane_along_y else Elite.STRIP_SHORT
@@ -288,8 +355,8 @@ static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: i
 			s.hp -= dealt
 			_emit(e, t, ENEMY, PLAYER, "damage", p.skill, "hp_loss", dealt, p.tags.duplicate())
 
-static func replay(archetype: String, frames: Array, encounter: String = "fixture") -> Dictionary:
-	var s := initial_state(archetype, encounter)
+static func replay(archetype: String, frames: Array, encounter: String = "fixture", threat: Variant = 0) -> Dictionary:
+	var s := initial_state(archetype, encounter, threat)
 	var trace: Array = []
 	if s.is_empty() or frames.size() > MAX_TICK:
 		return {"ok": false, "state": s, "trace": trace, "error": "invalid_replay"}

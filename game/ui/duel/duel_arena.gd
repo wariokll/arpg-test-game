@@ -148,6 +148,23 @@ func _actor_ops(p: Vector2, enemy: bool) -> Array:
 	ops.append(F.line_cmd(PackedVector2Array([p-Vector2(3,0),p+Vector2(3,0)]),Color(TEXT,0.75*col.a),1.6))
 	return ops
 
+func _lunge_marker(zone: Dictionary) -> Array:
+	if zone.get("behavior") != "lunge":
+		return []
+	var center := Vector2(zone.x,zone.y)
+	var heading := Vector2(zone.heading_x,zone.heading_y)
+	var perpendicular := Vector2(-heading.y, heading.x)
+	var half_length: float = zone.half_x if zone.heading_x != 0 else zone.half_y
+	var half_width: float = zone.half_y if zone.heading_x != 0 else zone.half_x
+	var tip := center + heading * half_length * 0.62
+	var tail := center - heading * half_length * 0.62
+	var base := tip - heading * half_length * 0.24
+	var arrow := PackedVector2Array([screen_point(base + perpendicular * half_width * 0.28),
+		screen_point(tip), screen_point(base - perpendicular * half_width * 0.28)])
+	var stem := PackedVector2Array([screen_point(tail),screen_point(tip)])
+	return [F.line_cmd(stem,INK,5.0),F.line_cmd(arrow,INK,5.0),
+		F.line_cmd(stem,F.BONE,2.3),F.line_cmd(arrow,F.BONE,2.3)]
+
 func art_commands() -> Array:
 	var ops: Array = []
 	if art_enabled:
@@ -179,6 +196,8 @@ func art_commands() -> Array:
 	var above := mini(3,signal_ops.size()) if danger.get("mode")=="active" else signal_ops.size()
 	for i in range(1,above):
 		ops.append(signal_ops[i])
+	if not danger.is_empty():
+		ops.append_array(_lunge_marker(danger.zone))
 	return ops
 
 func _draw() -> void:

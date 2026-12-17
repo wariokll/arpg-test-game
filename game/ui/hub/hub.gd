@@ -11,6 +11,11 @@ const ROOM := {"landing":"Лагерь", "floodgate":"Затвор", "gallery":"
 const RISK := {"rush":"Натиск", "shield":"Щитоносец", "crossfire":"Перекрёстный огонь", "ward_and_runner":"Сигнальщик", "paired_guard":"Парный дозор", "warden":"Страж разлома", "sweep":"Удар волны", "none":"Без боя"}
 const OUTCOME := {"evacuated":"Эвакуация завершена", "dead":"Поход прерван", "boss_victory":"Разлом закрыт"}
 const ITEM := {"echo_seal":"Печать эха", "angle_lens":"Угловая линза", "wayfarer_token":"Жетон путника", "trail_staff":"Путевой посох"}
+const Items := preload("res://core/items/items.gd")
+const Catalog := preload("res://core/items/item_catalog.gd")
+const Meta := preload("res://core/meta/expedition.gd")
+const SLOT := {"relic_1":"Реликвия I", "relic_2":"Реликвия II", "main_hand":"Основная рука", "off_hand":"Вторая рука", "head":"Голова", "body":"Корпус", "hands":"Перчатки", "feet":"Обувь"}
+const RULE := {"counterpulse":"Ответный импульс", "trap_fan":"Веер ловушек"}
 const ORIGIN := {"counter":"Страж", "trapper":"Ловчий"}
 var _session: Object
 var _snapshot := {}
@@ -20,6 +25,12 @@ var _confirm := {}
 var _confirm_focus := ""
 var _requested := {}
 var _planning := false
+var _catalog: Variant
+var _bases := {}
+var _gear_open := false
+var _gear_slot := ""
+var _prepared_gear := {}
+var _insured := ""
 var _epoch := 0
 var _memory := {}
 var _buttons := {}
@@ -54,8 +65,18 @@ func _ready() -> void:
 	margin.add_child(_layout)
 	refresh()
 
-func bind_session(coordinator: Object) -> void:
+func bind_session(coordinator: Object, raw_catalog: Dictionary = {}) -> void:
 	_session = coordinator
+	var raw: Variant = raw_catalog
+	if raw_catalog.is_empty():
+		raw = JSON.parse_string(FileAccess.get_file_as_string("res://core/items/catalog_v1.json"))
+	var built := Items.prepare_catalog(raw)
+	_catalog = built.get("catalog")
+	_bases.clear()
+	if built.ok:
+		for row in raw.bases:
+			_bases[row.id] = row.duplicate(true)
+	_reset_gear()
 	_confirm.clear()
 	_requested.clear()
 	_memory.clear()
@@ -86,6 +107,7 @@ func _style(fill: Color, line: Color, weight := 1) -> StyleBoxFlat:
 func _label(parent: Container, value: String, size: int, color: Color) -> Label:
 	var l := Label.new()
 	l.text = value
+	l.size.x = maxf(1.0,parent.size.x)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_color_override("font_color",color)
 	l.add_theme_font_size_override("font_size",size)
@@ -95,6 +117,7 @@ func _label(parent: Container, value: String, size: int, color: Color) -> Label:
 func _action(id: String, title: String, fn: Callable, accent := false) -> Button:
 	var b := Button.new()
 	b.text = title
+	b.size.x = maxf(1.0,_list.size.x)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.custom_minimum_size.y = 46
@@ -131,6 +154,7 @@ func refresh(prefer := "") -> void:
 		_confirm.clear()
 		_requested.clear()
 		_planning = false
+		_reset_gear()
 	_snapshot = s.duplicate(true)
 	for child in _layout.get_children():
 		_layout.remove_child(child)
@@ -139,7 +163,8 @@ func refresh(prefer := "") -> void:
 	_order.clear()
 	var p: String = s.get("phase","offline")
 	if _planning and p == "finished": p = "hub"
-	_stage = p + (":confirm" if not _confirm.is_empty() else "")
+	if p == "hub" and _gear_open: p = "gear"
+	_stage = ("gear:"+_gear_slot if p == "gear" and not _gear_slot.is_empty() else p) + (":confirm" if not _confirm.is_empty() else "")
 	var mast := HBoxContainer.new()
 	mast.add_theme_constant_override("separation",12)
 	_layout.add_child(mast)
@@ -150,11 +175,11 @@ func refresh(prefer := "") -> void:
 	var imprint := _label(mast,"КАРЬЕР РАЗЛОМОВ    /    ЭКСПЕДИЦИЯ",14,CYAN)
 	imprint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	imprint.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var badge: String = {"hub":"00   /   ЛАГЕРЬ","choose":"01   /   МАРШРУТ","battle":"02   /   БОЙ","offer":"03   /   МАЯК","finished":"04   /   ИТОГ"}.get(p,"—   /   НЕТ СВЯЗИ")
+	var badge: String = {"hub":"00   /   ЛАГЕРЬ","gear":"00   /   КОМПЛЕКТ","choose":"01   /   МАРШРУТ","battle":"02   /   БОЙ","offer":"03   /   МАЯК","finished":"04   /   ИТОГ"}.get(p,"—   /   НЕТ СВЯЗИ")
 	_label(mast,badge,13,GOLD).autowrap_mode = TextServer.AUTOWRAP_OFF
-	var heading: String = {"hub":"Лагерь экспедиции","choose":"Выбор пути","battle":"Боевой рубеж","offer":"Находка у маяка","finished":OUTCOME.get(s.get("outcome",""),"Итог похода")}.get(p,"Связь с лагерем")
+	var heading: String = {"hub":"Лагерь экспедиции","gear":"Подготовка к походу","choose":"Выбор пути","battle":"Боевой рубеж","offer":"Находка у маяка","finished":OUTCOME.get(s.get("outcome",""),"Итог похода")}.get(p,"Связь с лагерем")
 	if not _confirm.is_empty(): heading = "Подтверждение"
-	_label(_layout, heading,34,INK)
+	_label(_layout, heading,34,INK).autowrap_mode = TextServer.AUTOWRAP_OFF
 	var rule := ColorRect.new()
 	rule.custom_minimum_size.y = 2
 	rule.color = Color("#52716b")
@@ -165,6 +190,7 @@ func refresh(prefer := "") -> void:
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_layout.add_child(_scroll)
 	_list = VBoxContainer.new()
+	_list.size.x = maxf(1.0,size.x-64)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation",7)
 	_scroll.add_child(_list)
@@ -175,11 +201,17 @@ func refresh(prefer := "") -> void:
 	else:
 		match p:
 			"hub":
-				_label(_list,"Выбери происхождение. Оба начинают без вещей: снаряжать и страховать нечего.",18,QUIET)
+				_label(_list,"Выбери происхождение. В поход можно отправиться налегке или взять трофеи из хранилища.",18,QUIET)
 				for k in ORIGIN:
 					var desc := "Контрудар после защиты" if k == "counter" else "Контроль дистанции ловушками"
 					_action("origin_"+k,("%s   %s  /  %s" % ["●" if _selected == k else "○",ORIGIN[k],desc]),_choose_origin.bind(k),_selected==k)
-				_action("launch","Начать поход  ·  " + str(ORIGIN[_selected]),_launch,true)
+				if _catalog != null and not s.owned.is_empty():
+					_action("gear","Снаряжение  ·  " + (_gear_summary() if not _prepared_gear.is_empty() else "выбрать трофеи"),_open_gear)
+				if not _prepared_gear.is_empty():
+					_action("launch_geared","Начать с комплектом  ·  " + str(ORIGIN[_selected]),_launch,true)
+				_action("launch","Выйти налегке  ·  " + str(ORIGIN[_selected]),_launch.bind(true),true)
+			"gear":
+				_gear_view(s.owned)
 			"choose":
 				_label(_list,"Сейчас: %s. Указатели описывают следующий зал." % ROOM.get(s.node,s.node),18,QUIET)
 				for n in s.choices:
@@ -208,7 +240,7 @@ func refresh(prefer := "") -> void:
 				_label(_list,"Сессия экспедиции недоступна. Поход не начат.",18,QUIET)
 	_alert = _label(_layout,_notice,15,GOLD)
 	_alert.visible = not _notice.is_empty()
-	_label(_layout,"↑ ↓  Выбор     ·     Enter / A  Принять     ·     Esc / B  Назад",14,QUIET)
+	_label(_layout,"↑ ↓  Выбор     ·     Enter / A  Принять     ·     Esc / B  Назад",14,QUIET).autowrap_mode = TextServer.AUTOWRAP_OFF
 	for i in _order.size():
 		var b := _order[i]
 		var prev := _order[posmod(i-1,_order.size())]
@@ -230,11 +262,145 @@ func _plan_again() -> void:
 	_planning = true
 	refresh("origin_"+_selected)
 
-func _launch() -> void:
+func _reset_gear() -> void:
+	_gear_open = false
+	_gear_slot = ""
+	_prepared_gear.clear()
+	_insured = ""
+
+func _item_name(item: Dictionary) -> String:
+	return str(ITEM.get(item.base_id,item.base_id))
+
+func _gear_summary() -> String:
+	var res := _preview_gear(_snapshot, _prepared_gear, _insured)
+	if not res.ok: return _gear_error(res)
+	return "%d предм.  ·  настройка %d/%d  ·  страховка: %s" % [_prepared_gear.size(),res.capacity_used,Meta.LIMITS.relic_capacity,"есть" if not _insured.is_empty() else "нет"]
+
+func _gear_error(res: Dictionary) -> String:
+	if res.get("error") == "capacity_exceeded":
+		return "Требуется %d из %d ед. настройки%s" % [res.required_capacity,Meta.LIMITS.relic_capacity," (+1 за два разных сигнатурных правила)" if res.activation_surcharge else ""]
+	return str({"unowned_item":"Предмет больше не доступен в хранилище","wrong_slot":"Предмет не подходит в этот слот","insurance_not_deployed":"Застраховать можно только взятый предмет","duplicate_instance":"Этот предмет уже в комплекте"}.get(res.get("error"),"Комплект не подтверждён"))
+
+func _preview_gear(s: Dictionary, selection: Dictionary, insured: String) -> Dictionary:
+	if not insured.is_empty() and not insured in selection.values():
+		return {"ok":false,"error":"insurance_not_deployed"}
+	return Items.select_loadout_prepared(_catalog,s.get("owned",{}),selection,Meta.LIMITS)
+
+func _compatible(owned: Dictionary, slot: String) -> Array:
+	var desired := "relic" if slot in Catalog.RELIC_SLOTS else slot
+	var out := []
+	for id in owned:
+		var item: Variant = owned[id]
+		if item is Dictionary and item.get("instance_id") == id and _bases.get(item.get("base_id"),{}).get("slot") == desired:
+			out.append(item)
+	out.sort_custom(func(a,b): return a.instance_id < b.instance_id if _item_name(a) == _item_name(b) else _item_name(a) < _item_name(b))
+	return out
+
+func _open_gear() -> void:
+	_gear_open = true
+	_notice = ""
+	refresh("gear_back")
+
+func _open_slot(slot: String) -> void:
+	_gear_slot = slot
+	_notice = ""
+	refresh("slot_back")
+
+func _leave_gear() -> void:
+	_notice = ""
+	if not _gear_slot.is_empty():
+		var source := "slot_"+_gear_slot
+		_gear_slot = ""
+		refresh(source)
+	else:
+		_gear_open = false
+		refresh("gear")
+
+func _set_gear(slot: String, item_id: String) -> void:
+	var edit := _prepared_gear.duplicate()
+	var insured := _insured
+	# An occupied slot must be emptied first; no action silently replaces gear.
+	if item_id.is_empty():
+		if edit.get(slot) == insured: insured = ""
+		edit.erase(slot)
+	elif not edit.has(slot):
+		edit[slot] = item_id
+	else:
+		return
+	var result := _preview_gear(_state(),edit,insured)
+	if not item_id.is_empty() and not result.ok:
+		_notice = _gear_error(result)
+		refresh("equip_"+item_id)
+		return
+	_prepared_gear = edit
+	_insured = insured
+	_leave_gear()
+
+func _toggle_insurance(id: String) -> void:
+	var target := "" if _insured == id else id
+	var result := _preview_gear(_state(),_prepared_gear,target)
+	if result.ok: _insured = target
+	_notice = "" if result.ok else _gear_error(result)
+	refresh("insurance")
+
+func _gear_view(owned: Dictionary) -> void:
+	_label(_list,_gear_summary(),17,CYAN)
+	if _gear_slot.is_empty():
+		_action("gear_back","Назад в лагерь  ·  сохранить выбор до старта",_leave_gear)
+		_label(_list,"Две разные сигнатуры: +1 ед. настройки, если обе взяты. Страхуется один взятый предмет от износа.",16,QUIET)
+		for slot in Catalog.MAIN_SLOTS + Catalog.RELIC_SLOTS:
+			var id: String = _prepared_gear.get(slot,"")
+			if id.is_empty() and _compatible(owned,slot).is_empty(): continue
+			var item: Dictionary = owned.get(id,{})
+			var title := ("Пусто" if id.is_empty() else (_item_name(item) if not item.is_empty() else "Предмет недоступен"))
+			if not id.is_empty() and id == _insured: title += "  ·  застраховано"
+			_action("slot_"+slot,str(SLOT[slot])+"  /  "+title,_open_slot.bind(slot))
+		if not _prepared_gear.is_empty():
+			_action("gear_reset","Снять всё и отказаться от страховки",_clear_selection)
+		return
+	_action("slot_back","Назад к слотам  ·  "+str(SLOT[_gear_slot]),_leave_gear)
+	var current: String = _prepared_gear.get(_gear_slot,"")
+	if not current.is_empty():
+		var title := _item_name(owned[current]) if owned.has(current) else "Предмет недоступен"
+		_label(_list,title,21,INK)
+		if owned.has(current):
+			var insurance := ("Убрать страховку" if _insured == current else ("Застраховать" if _insured.is_empty() else "Перенести страховку на этот предмет"))
+			_action("insurance",insurance,_toggle_insurance.bind(current))
+		_action("unequip","Освободить слот",_set_gear.bind(_gear_slot,""))
+		return
+	for item in _compatible(owned,_gear_slot):
+		var rules := PackedStringArray()
+		for id in item.rule_ids:
+			rules.append(str(RULE.get(id,id)))
+		var label := "%s   ·   %s
+Настройка: %d  ·  %s" % [_item_name(item),item.instance_id.left(6),_bases[item.base_id].capacity,"Нет особого правила" if rules.is_empty() else ", ".join(rules)]
+		var selection := _prepared_gear.duplicate()
+		selection[_gear_slot] = item.instance_id
+		var fit := _preview_gear(_snapshot,selection,_insured)
+		if not fit.ok: label += "
+"+_gear_error(fit)
+		# The callback revalidates with fresh ownership and does not clear an occupied slot.
+		_action("equip_"+str(item.instance_id),label,_set_gear.bind(_gear_slot,item.instance_id))
+
+func _clear_selection() -> void:
+	_prepared_gear.clear()
+	_insured = ""
+	_notice = ""
+	refresh("gear_back")
+
+func _launch(light := false) -> Dictionary:
+	var gear: Dictionary = {} if light else _prepared_gear.duplicate()
+	var insurance := "" if light else _insured
+	if not light:
+		var result := _preview_gear(_state(),gear,insurance)
+		if not result.ok:
+			_notice = _gear_error(result)
+			refresh()
+			return result
 	var entropy := Crypto.new().generate_random_bytes(16)
-	if entropy.size() != 16: return
+	if entropy.size() != 16: return {"ok":false,"error":"entropy"}
 	var run_id := "quarry-" + entropy.hex_encode()
-	_send({"kind":"launch","run_id":run_id,"seed":int(entropy.decode_u32(0) & 0x7fffffff),"archetype":_selected,"selection":{},"insured":""})
+	return _send({"kind":"launch","run_id":run_id,"seed":int(entropy.decode_u32(0) & 0x7fffffff),"archetype":_selected,"selection":gear,"insured":insurance})
 
 func _enter(n: Dictionary) -> void:
 	var cmd := {"kind":"enter","run_id":_snapshot.run_id,"from":_snapshot.node,"to":n.id}
@@ -256,9 +422,9 @@ func _cancel() -> void:
 	refresh(_confirm_focus)
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if is_visible_in_tree() and not _confirm.is_empty() and ev.is_action_pressed("ui_cancel"):
+	if is_visible_in_tree() and (not _confirm.is_empty() or _gear_open) and ev.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		_cancel()
+		_go_back()
 
 func _send(cmd: Dictionary) -> Dictionary:
 	if _stamp(_state()) != _stamp(_snapshot):
@@ -327,5 +493,9 @@ func _input(ev: InputEvent) -> void:
 	_pad_latch.erase(id)
 	if ev.button_index == JOY_BUTTON_A and not b.disabled:
 		b.pressed.emit()
-	elif ev.button_index == JOY_BUTTON_B and not _confirm.is_empty():
-		_cancel()
+	elif ev.button_index == JOY_BUTTON_B:
+		_go_back()
+
+func _go_back() -> void:
+	if not _confirm.is_empty(): _cancel()
+	elif _gear_open: _leave_gear()

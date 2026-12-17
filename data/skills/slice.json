@@ -145,6 +145,22 @@
         "slam_impact"
       ],
       "consume_status_ids": []
+    },
+    {
+      "schema": 1,
+      "id": "quarry_impale",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "activation": "telegraph",
+      "cost": 0,
+      "cooldown_ticks": 55,
+      "shape": "strip",
+      "effect_ids": [
+        "slam_impact"
+      ],
+      "consume_status_ids": []
     }
   ]
 }

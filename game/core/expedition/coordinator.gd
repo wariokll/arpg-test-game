@@ -37,17 +37,18 @@ func view() -> Dictionary:
 
 func dispatch(command: Dictionary) -> Dictionary:
 	if _state.is_empty(): return _bad("not_open")
+	if command.has("boss_rules"): return _bad("unexpected_boss_rules")
 	# Reject oversized frames before hashing or writing; snapshots are never inputs.
 	if command.get("kind")=="battle" and (not command.get("frames") is Array or command.frames.size()>3600):
 		return _bad("invalid_replay_size")
 	if var_to_bytes(command).size()>MAX_EVENT/2: return _bad("command_too_large")
-	return _locked(command.duplicate(true),false)
+	return _locked(command.duplicate(true),false,true)
 
-func _locked(cmd: Dictionary, opening: bool) -> Dictionary:
+func _locked(cmd: Dictionary, opening: bool, live_dispatch: bool = false) -> Dictionary:
 	var d:=Store._root(_root)
 	if d==null or d.make_dir("route.lock")!=OK: return _bad("route_locked")
 	_state={}
-	var res:=_work(d,cmd,opening)
+	var res:=_work(d,cmd,opening,live_dispatch)
 	if d.remove("route.lock")!=OK:
 		_state={}
 		return _bad("route_unlock_unconfirmed")
@@ -97,7 +98,7 @@ func _heads(s: Dictionary) -> Array:
 func _tip(s: Dictionary, seq: int, event_digest: String) -> Dictionary:
 	return {"seq":seq,"event":event_digest,"heads":_heads(s)}
 
-func _work(d: DirAccess, cmd: Dictionary, opening: bool) -> Dictionary:
+func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) -> Dictionary:
 	var files:=d.get_files()
 	if not d.file_exists("genesis"):
 		if not opening or not files.is_empty() or d.get_directories().size()!=1 or d.is_link("genesis"): return _bad("unrecognized_directory")
@@ -182,6 +183,11 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool) -> Dictionary:
 	_state=s
 	if opening: return view()
 	var key:=A.digest(cmd)
+	# Prioritize an exact legacy retry before stamping fresh live launches.
+	# Immutable historical saved commands never enter this path.
+	if live_dispatch and cmd.get("kind")=="launch" and not by_command.has(key):
+		cmd["boss_rules"] = A.BOSS_RULES
+		key = A.digest(cmd)
 	if by_command.has(key):
 		if not _typed_equal(by_command[key],cmd): return _bad("command_digest_conflict")
 		res=view()

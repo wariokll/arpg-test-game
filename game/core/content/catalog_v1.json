@@ -179,6 +179,21 @@
     },
     {
       "active_ticks": 4,
+      "id": "quarry_boss_lunge",
+      "recovery_ticks": 23,
+      "role": "duelist",
+      "schema": 1,
+      "shape": "strip",
+      "skill_id": "quarry_impale",
+      "tags": [
+        "area",
+        "kinetic"
+      ],
+      "telegraph_ticks": 28,
+      "threat_modifiers": []
+    },
+    {
+      "active_ticks": 4,
       "id": "quarry_reaver_lane",
       "recovery_ticks": 26,
       "role": "duelist",
@@ -282,6 +297,22 @@
         "slam_impact"
       ],
       "id": "quarry_crosscut",
+      "schema": 1,
+      "shape": "strip",
+      "tags": [
+        "area",
+        "kinetic"
+      ]
+    },
+    {
+      "activation": "telegraph",
+      "consume_status_ids": [],
+      "cooldown_ticks": 55,
+      "cost": 0,
+      "effect_ids": [
+        "slam_impact"
+      ],
+      "id": "quarry_impale",
       "schema": 1,
       "shape": "strip",
       "tags": [

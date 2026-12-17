@@ -245,11 +245,15 @@ func _sync_view() -> void:
 	repeat_button.disabled = outward
 	title_label.text = "КАРЬЕР   /   ВЫЛЕТ" if outward else "КАРЬЕР   /   ТРЕНИРОВКА"
 	enemy_name.text = "Страж разлома" if _encounter == "quarry_elite" else "Часовой"
+	var boss := _encounter == "quarry_boss"
+	if boss:
+		enemy_name.text = "Сердце шлюза"
+		title_label.text = "СЕРДЦЕ ШЛЮЗА   /   ФАЗА " + ("II" if snapshot.boss_phase == 1 else "I")
 	instruction.text = "WASD / левый стик: ходьба    Мышь / правый стик: прицел    ЛКМ / A: удар    Пробел / B: рывок\n"
 	if snapshot.archetype == "counter":
 		instruction.text += "Q / X: парируйте в момент удара, затем ударьте в открывшееся окно."
 	else:
-		instruction.text += "E / Y: поставьте мину на пути Часового до его подхода."
+		instruction.text += "E / Y: поставьте мину на пути противника до его подхода." if boss else "E / Y: поставьте мину на пути Часового до его подхода."
 	if not outward:
 		instruction.text += "    Start: повтор    Back: смена"
 	if snapshot.outcome != "running":
@@ -261,10 +265,14 @@ func _sync_view() -> void:
 	match snapshot.phase:
 		"warning":
 			var zone := C.hazard(snapshot)
-			var label := "полоса" if zone.shape == "strip" else ("круг" if _encounter == "quarry_elite" else "пунктирная зона")
+			var label := "полоса" if zone.shape == "strip" else ("круг" if _encounter != "fixture" else "пунктирная зона")
+			if zone.get("behavior") == "lunge":
+				label = "выпад по стрелке"
 			state_label.text = "ПРЕДУПРЕЖДЕНИЕ   ·   %s   ·   %d тиков" % [label, zone.from_tick - snapshot.tick]
 		"active":
-			state_label.text = "УДАР   ·   сплошная зона"
+			state_label.text = "ВЫПАД   ·   сплошная полоса" if C.hazard(snapshot).get("behavior") == "lunge" else "УДАР   ·   сплошная зона"
+		"relocate":
+			state_label.text = "СМЕНА ФАЗЫ   ·   Сердце уходит на фланг"
 		"recover":
 			state_label.text = "ВОССТАНОВЛЕНИЕ   ·   %s отходит" % enemy_name.text
 		_:

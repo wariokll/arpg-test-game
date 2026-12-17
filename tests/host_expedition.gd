@@ -34,6 +34,65 @@ func key(duel, code: Key, down: bool) -> void:
 	event.pressed = down
 	duel.route_event(event)
 
+func fight_desk(expected: String) -> bool:
+	var observed := {"shift":false,"lunge_warning":false,"lunge_active":false,"early":false}
+	press("fight")
+	var duel = host.active_duel
+	if not check(is_instance_valid(duel) and host.session.view().encounter==expected, "host selected actual "+expected):
+		return false
+	duel.set_physics_process(false)
+	await process_frame
+	await process_frame
+	var ticks := 0
+	while is_instance_valid(host.active_duel) and ticks < 700:
+		var s: Dictionary = duel.snapshot
+		var z := C.hazard(s)
+		var guard: bool = s.phase=="warning" and s.tick+1 == z.from_tick
+		key(duel,KEY_Q,guard)
+		var tap: bool = s.tick+1 < s.riposte_until and (expected!="quarry_boss" or s.phase!="active")
+		var mouse := InputEventMouseButton.new()
+		mouse.button_index=MOUSE_BUTTON_LEFT
+		mouse.pressed=tap
+		mouse.position=duel.arena.get_global_transform_with_canvas() * duel.arena.screen_point(Vector2(s.enemy_x,s.enemy_y))
+		duel.route_event(mouse)
+		if expected=="quarry_boss":
+			if s.phase=="relocate":
+				observed.shift=duel.title_label.text.ends_with("II") and duel.state_label.text.begins_with("СМЕНА ФАЗЫ") and z.is_empty()
+			if z.get("behavior")=="lunge":
+				var line: Array = duel.arena._lunge_marker(z)
+				var paint: Array = duel.arena.art_commands()
+				var arrow_visible: bool = not line.is_empty() and paint.has(line[-1])
+				if s.phase=="warning":
+					observed.lunge_warning=observed.lunge_warning or (arrow_visible and duel.state_label.text.contains("выпад"))
+					observed.early=observed.early or (z.from_tick - s.tick == 28 and duel.enemy_hp.max_value == 30)
+				elif s.phase=="active":
+					observed.lunge_active=observed.lunge_active or arrow_visible
+		duel.advance_seconds(1.0/C.HZ)
+		ticks+=1
+	if expected=="quarry_boss":
+		check(observed.shift and observed.lunge_warning and observed.early and observed.lunge_active,"boss HUD, flank transition, 28 tick warning and rendered lunge arrow: "+str(observed))
+	return check(ticks<700 and host.last_submission.get("ok",false) and host.session.view().last_battle=="victory","coordinator accepted only real winning replay: "+expected)
+
+func boss_route() -> void:
+	press("camp")
+	press("origin_counter")
+	press("launch")
+	var s: Dictionary = host.session.view()
+	if not check(s.phase=="choose" and s.loadout.rating==0,"second run is zero-kit"):
+		return
+	press("room_"+s.choices[0].id)
+	if not await fight_desk("fixture"): return
+	press("room_beacon")
+	s=host.session.view()
+	press("item_"+s.offers[0].instance_id)
+	press("accept")
+	press("room_gate")
+	if not await fight_desk("quarry_elite"): return
+	press("room_breach")
+	if not await fight_desk("quarry_boss"): return
+	s=host.session.view()
+	check(host.desk.visible and s.phase=="finished" and s.outcome=="boss_victory" and s.contract_wins.get(s.run_id)=="close_sluice","actual host route persisted true boss victory")
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() != 1 or not DirAccess.dir_exists_absolute(args[0]) or not DirAccess.get_files_at(args[0]).is_empty():
@@ -138,5 +197,12 @@ func _run() -> void:
 	host = spawn_at(args[0])
 	await process_frame
 	check(is_instance_valid(host.desk) and host.desk.visible and host.session.view()==s,"separate main-scene startup recovers the same expedition")
+	await boss_route()
+	var finished: Dictionary=host.session.view()
+	root.remove_child(host)
+	host.free()
+	host=spawn_at(args[0])
+	await process_frame
+	check(finished.outcome=="boss_victory" and host.session.view()==finished,"fresh main scene recovers earned boss completion")
 	print("HOST EXPEDITION checks=%d failures=%d ticks=%d" % [checks,failures,count])
 	quit(1 if failures else 0)
