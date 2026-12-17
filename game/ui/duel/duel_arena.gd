@@ -8,19 +8,64 @@ const WARD := Color("#75ddc7")
 const THREAT := Color("#ff9c8b") # HUD fill, not a second hazard palette.
 const MINE := Color("#9ab9ba")
 const TILE := 256
-const ART_ROOT := "res://art/quarry/"
+const ART_ROOT := "res://art/pixel_quarry/"
 const ASSETS := {
-	"hollow": preload("res://art/quarry/hollow.svg"),
-	"slab_0": preload("res://art/quarry/slab_0.svg"),
-	"slab_1": preload("res://art/quarry/slab_1.svg"),
-	"slab_2": preload("res://art/quarry/slab_2.svg"),
-	"ward": preload("res://art/quarry/ward.svg"),
-	"trapper": preload("res://art/quarry/trapper.svg"),
-	"ram": preload("res://art/quarry/ram.svg"),
+	"cavern": preload("res://art/pixel_quarry/cavern.png"),
+	"slab_0": preload("res://art/pixel_quarry/slab_0.png"),
+	"slab_1": preload("res://art/pixel_quarry/slab_1.png"),
+	"slab_2": preload("res://art/pixel_quarry/slab_2.png"),
+	"slab_3": preload("res://art/pixel_quarry/slab_3.png"),
+	"slab_4": preload("res://art/pixel_quarry/slab_4.png"),
+	"slab_5": preload("res://art/pixel_quarry/slab_5.png"),
+	"slab_6": preload("res://art/pixel_quarry/slab_6.png"),
+	"slab_7": preload("res://art/pixel_quarry/slab_7.png"),
+	"set_bench": preload("res://art/pixel_quarry/bench.png"),
+	"set_furnace": preload("res://art/pixel_quarry/furnace.png"),
+	"set_fissure": preload("res://art/pixel_quarry/fissure.png"),
+	"set_crystals": preload("res://art/pixel_quarry/crystals.png"),
+	"set_wreck": preload("res://art/pixel_quarry/wreck.png"),
+	"set_rocks": preload("res://art/pixel_quarry/rocks.png"),
+	"hit_0": preload("res://art/pixel_quarry/hit_0.png"),
+	"hit_1": preload("res://art/pixel_quarry/hit_1.png"),
+	"hit_2": preload("res://art/pixel_quarry/hit_2.png"),
+	"hurt_0": preload("res://art/pixel_quarry/hurt_0.png"),
+	"hurt_1": preload("res://art/pixel_quarry/hurt_1.png"),
+	"hurt_2": preload("res://art/pixel_quarry/hurt_2.png"),
 }
+var _actors: Dictionary = {}
+var _impacts: Array = []
+var _swing_tick := -100
 
-var snapshot := {}
-var art_enabled := true # Source-test fallback for comparing the overlay without actor art.
+var snapshot := {}:
+	set(value):
+		_observe(snapshot,value)
+		snapshot = value
+var art_enabled := true # Regression view: do not hide hazards when no actor art is shown.
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	for base: String in ["guardian","trapper","sentinel","elite","heart_phase1","heart_phase2"]:
+		for key: String in [base,base+"_attack"]:
+			var file := ART_ROOT+"characters/"+key+".png"
+			if ResourceLoader.exists(file):
+				_actors[key] = load(file)
+
+func pixel_texture(key: String) -> Texture2D:
+	return ASSETS.get(key,_actors.get(key))
+
+func _observe(before: Dictionary, after: Dictionary) -> void:
+	if before.is_empty() or after.is_empty() or int(after.tick)<=int(before.tick):
+		_impacts.clear()
+		_swing_tick = -100
+		return
+	var clock: int = after.tick
+	_impacts = _impacts.filter(func(item: Dictionary) -> bool: return clock-item.tick < 9)
+	if after.light_ready > before.light_ready:
+		_swing_tick = clock
+	if after.enemy_hp < before.enemy_hp:
+		_impacts.append({"tick":clock,"at":Vector2(after.enemy_x,after.enemy_y),"key":"hit"})
+	if after.hp < before.hp:
+		_impacts.append({"tick":clock,"at":Vector2(after.x,after.y),"key":"hurt"})
 
 func scale_pixels() -> float:
 	return minf(size.x / 3150.0, size.y / 1500.0)
@@ -67,7 +112,7 @@ func _disk(at: Vector2, radius: float, sides: int = 48) -> PackedVector2Array:
 	return pts
 
 func _sprite(key: String, point: Vector2, pivot: Vector2, magnification: float, col := Color.WHITE) -> Dictionary:
-	return {"type":"sprite", "key":key, "rect":Rect2(point-pivot*magnification,ASSETS[key].get_size()*magnification),
+	return {"type":"sprite", "key":key, "rect":Rect2(point-pivot*magnification,pixel_texture(key).get_size()*magnification),
 		"pivot":point, "color":col}
 
 func _fill(pts: PackedVector2Array, col: Color) -> Dictionary:
@@ -79,7 +124,7 @@ func _field_ops() -> Array:
 		screen_point(Vector2(edge,edge)), screen_point(Vector2(-edge,edge)), screen_point(Vector2(-edge,-edge))])
 	var ops: Array = [_fill(field, Color("#26373d"))]
 	if art_enabled:
-		var mag := TILE*scale_pixels()/60.0
+		var mag := TILE*scale_pixels()/32.0
 		var clip := Rect2(Vector2.ZERO, size)
 		# Cull in world axes before constructing sprite rectangles. The margin includes
 		# the farthest lower slab edge; the canvas clips the remaining partial tiles.
@@ -92,10 +137,15 @@ func _field_ops() -> Array:
 			high = high.max(world)
 		for gx in range(maxi(-edge/TILE,floori(low.x/TILE)-1), mini(edge/TILE,ceili(high.x/TILE)+1)):
 			for gy in range(maxi(-edge/TILE,floori(low.y/TILE)-1), mini(edge/TILE,ceili(high.y/TILE)+1)):
-				var variant := posmod(gx + 2 * gy + gx * gy + floori((gx * gx + gy * gy)/5.0),3)
-				var light := 0.87 + posmod(gx*17+gy*61+gx*gy*19,9)*0.012
+				var hash := gx*103+gy*291+gx*gy*323+gx*gx*17
+				var rim_ore := (gx==3 and gy==-3) or (gx==-4 and gy==2)
+				var variant := 6 + posmod(hash,2) if rim_ore else posmod(hash,6)
+				# Lit rock is warmer near the worked central vein; keep the edges cool and dim.
+				var fade := clampf(Vector2(gx,gy).length()/6.4,0.0,1.0)
+				var light := 1.01 - 0.36*fade + posmod(hash,4)*0.012
+				var cool := Color(light*(1.0-0.12*fade),light,light*(1.0+0.04*fade))
 				var tile := _sprite("slab_%d" % variant,screen_point(Vector2(gx*TILE+TILE/2,gy*TILE+TILE/2)),
-					Vector2(60,30),mag,Color(light,light,light))
+					Vector2(32,16),mag,cool)
 				if clip.intersects(tile.rect):
 					ops.append(tile)
 		# Dark strata from the abandoned channels; these lines are not obstacles.
@@ -104,10 +154,47 @@ func _field_ops() -> Array:
 			var seam := PackedVector2Array()
 			for p: Vector2 in bend:
 				seam.append(screen_point(p))
-			ops.append(F.line_cmd(seam,Color("#213138"),5.5))
-			ops.append(F.line_cmd(seam,Color("#3b5054"),1.3))
+			ops.append(F.line_cmd(seam,Color("#1c2c34"),4.5))
+			ops.append(F.line_cmd(seam,Color("#405755"),1.3))
 	ops.append(F.line_cmd(field,Color("#101d24"),6.0))
 	ops.append(F.line_cmd(field,Color("#78918e"),2.3))
+	return ops
+
+func _set_ops() -> Array:
+	if not art_enabled:
+		return []
+	# Set dressing only, attached to world points; actors and every telegraph are always drawn above.
+	var objects: Array = [
+		["set_fissure",Vector2(-570,390),Vector2(46,23),2.0,Color.WHITE],
+		["set_fissure",Vector2(890,710),Vector2(50,24),1.0,Color(0.64,0.73,0.75)],
+		["set_furnace",Vector2(660,-440),Vector2(35,45),2.0,Color.WHITE],
+		["set_crystals",Vector2(-840,550),Vector2(21,40),2.0,Color(0.77,0.90,0.87)],
+		["set_rocks",Vector2(-1040,500),Vector2(24,30),1.0,Color(0.64,0.76,0.78)],
+		["set_wreck",Vector2(1040,-690),Vector2(26,31),1.0,Color(0.71,0.77,0.79)],
+		["set_rocks",Vector2(-460,-780),Vector2(24,30),1.0,Color(0.66,0.76,0.79)],
+		["set_crystals",Vector2(660,1060),Vector2(21,40),1.0,Color(0.67,0.79,0.81)],
+		["set_rocks",Vector2(1060,1130),Vector2(24,30),1.0,Color(0.60,0.73,0.76)],
+	]
+	objects.sort_custom(func(a: Array,b: Array) -> bool: return a[1].x+a[1].y<b[1].x+b[1].y)
+	# A single fractured, ungridded bench hides repetitive seams where the fight starts.
+	var ops: Array = [_sprite("set_bench",screen_point(Vector2(68,14)),Vector2(106,52),scale_pixels()*6.2)]
+	for item: Array in objects:
+		var p := screen_point(item[1])
+		var piece := _sprite(item[0],p,item[2],item[3],item[4])
+		if Rect2(Vector2.ZERO,size).intersects(piece.rect):
+			ops.append(piece)
+	return ops
+
+func _impact_ops() -> Array:
+	var ops: Array = []
+	if not art_enabled:
+		return ops
+	for effect: Dictionary in _impacts:
+		var age: int = snapshot.tick-effect.tick
+		if age < 0 or age >= 9:
+			continue
+		var phase := mini(2,floori(age/3.0))
+		ops.append(_sprite("%s_%d"%[effect.key,phase],screen_point(effect.at)+Vector2(0,-27),Vector2(22,22),2.0))
 	return ops
 
 func _mine_ops() -> Array:
@@ -135,12 +222,22 @@ func _actor_ops(p: Vector2, enemy: bool) -> Array:
 			var direction := Vector2.RIGHT.rotated(i*TAU/24.0)
 			ring.append(p+direction*Vector2(16,8))
 		ops.append(F.line_cmd(ring,WARD,2.0))
-	var key := "ram" if enemy else ("ward" if snapshot.archetype == "counter" else "trapper")
+	var encounter: String = snapshot.get("encounter","fixture")
+	var key := "guardian" if snapshot.archetype=="counter" else "trapper"
+	if enemy:
+		match encounter:
+			"quarry_boss": key = "heart_phase2" if snapshot.get("boss_phase",0)==1 else "heart_phase1"
+			"quarry_elite": key = "elite"
+			_: key = "sentinel"
 	var alive: bool = snapshot.enemy_hp > 0 if enemy else snapshot.hp > 0
 	var col := Color.WHITE if alive else Color(0.64,0.69,0.71,0.62)
-	if art_enabled:
-		var mag := clampf(scale_pixels()/0.286,0.82,1.18)
-		ops.append(_sprite(key,p,Vector2(50,99),mag*(0.61 if enemy else 0.65),col))
+	var attacking: bool = snapshot.phase=="active" if enemy else snapshot.tick-_swing_tick<5
+	if alive and attacking and _actors.has(key+"_attack"):
+		key += "_attack"
+	if art_enabled and _actors.has(key):
+		var dim: Vector2 = _actors[key].get_size()
+		# Actors never inherit camera zoom; their nearest-native pixels stay 2 screen units.
+		ops.append(_sprite(key,p,Vector2(dim.x/2,dim.y-4),2.0,col))
 	else:
 		var mark := PackedVector2Array([p+Vector2(0,-10),p+Vector2(8,0),p+Vector2(0,8),p+Vector2(-8,0)])
 		ops.append(_fill(mark,TEXT if enemy else WARD))
@@ -168,12 +265,13 @@ func _lunge_marker(zone: Dictionary) -> Array:
 func art_commands() -> Array:
 	var ops: Array = []
 	if art_enabled:
-		ops.append({"type":"sprite","key":"hollow","rect":Rect2(Vector2.ZERO,size),"color":Color.WHITE})
+		ops.append({"type":"sprite","key":"cavern","rect":Rect2(Vector2.ZERO,size),"color":Color.WHITE})
 	else:
 		ops.append(_fill(PackedVector2Array([Vector2.ZERO,Vector2(size.x,0),size,Vector2(0,size.y)]),INK))
 	if snapshot.is_empty() or size.x <= 0 or size.y <= 0:
 		return ops
 	ops.append_array(_field_ops())
+	ops.append_array(_set_ops())
 	ops.append_array(_mine_ops())
 	var danger := threat_view()
 	var signal_ops: Array = []
@@ -193,6 +291,7 @@ func art_commands() -> Array:
 	else:
 		ops.append_array(_actor_ops(enemy,true))
 		ops.append_array(_actor_ops(player,false))
+	ops.append_array(_impact_ops())
 	var above := mini(3,signal_ops.size()) if danger.get("mode")=="active" else signal_ops.size()
 	for i in range(1,above):
 		ops.append(signal_ops[i])
@@ -203,6 +302,6 @@ func art_commands() -> Array:
 func _draw() -> void:
 	for op: Dictionary in art_commands():
 		match op.type:
-			"sprite": draw_texture_rect(ASSETS[op.key],op.rect,false,op.color)
+			"sprite": draw_texture_rect(pixel_texture(op.key),op.rect,false,op.color)
 			"fill": draw_colored_polygon(op.points,op.color)
-			"line": draw_polyline(op.points,op.color,op.width,true)
+			"line": draw_polyline(op.points,op.color,op.width,not art_enabled)

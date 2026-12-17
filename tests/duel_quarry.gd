@@ -33,6 +33,7 @@ func _test() -> void:
 		await process_frame
 		var arena: Control = d.arena
 		check(Rect2(Vector2.ZERO,Vector2(dims)).encloses(arena.get_global_rect()),"actual arena in viewport")
+		check(arena.texture_filter==CanvasItem.TEXTURE_FILTER_NEAREST,"nearest-native art filtering")
 		for hero in ["counter","trapper"]:
 			d.start(hero)
 			var now := 0
@@ -51,18 +52,31 @@ func _test() -> void:
 				for i in ops.size():
 					var op: Dictionary = ops[i]
 					if op.type=="sprite":
-						check(A.ASSETS[op.key].get_width()>0, "imported sprite in execution target")
+						check(arena.pixel_texture(op.key).get_width()>0, "imported sprite in execution target")
 						sprites[op.key] = op
-				var actor_key := "ward" if hero=="counter" else "trapper"
-				var actor: Dictionary = sprites[actor_key]
+				var actor_key := "guardian" if hero=="counter" else "trapper"
+				var actor: Dictionary = sprites.get(actor_key,{})
+				check(not actor.is_empty(),"player is a native pixel asset")
+				if actor.is_empty():
+					continue
 				var player: Vector2 = arena.screen_point(Vector2(s.x,s.y))
-				var ram: Dictionary = sprites.ram
-				check(actor.pivot == player and actor.rect.position.is_equal_approx(player-Vector2(50,99)*actor.rect.size.x/100.0),
+				var enemy_sprite: Dictionary = sprites.get("sentinel_attack" if s.phase=="active" else "sentinel",{})
+				check(not enemy_sprite.is_empty(),"sentinel is a native pixel asset")
+				if enemy_sprite.is_empty():
+					continue
+				check(actor.pivot == player and actor.rect.position.is_equal_approx(player-Vector2(24,44)*2.0),
 					"player art has exact foot registration")
-				check(ram.pivot == arena.screen_point(Vector2(s.enemy_x,s.enemy_y)),"enemy art has exact foot registration")
-				check(sprites.has("hollow"),"art backdrop actually drawn")
-				check(sprites.has("slab_0") and sprites.has("slab_1") and sprites.has("slab_2"),"three tiles actually drawn")
+				check(enemy_sprite.pivot == arena.screen_point(Vector2(s.enemy_x,s.enemy_y)),"enemy art has exact foot registration")
+				check(sprites.has("cavern") and sprites.has("set_bench"),"backdrop and main slab are both native pixel art")
+				check(sprites.has("set_furnace") and sprites.has("set_fissure"),"paired local accents visible in camera")
+				check(sprites.has("slab_0") and sprites.has("slab_1") and sprites.has("slab_2"),"three pixel tile motifs drawn")
 				var v: Dictionary = arena.threat_view()
+				if hero=="counter" and s.phase in ["approach","active"]:
+					for arg in OS.get_cmdline_user_args():
+						if arg.begins_with("--proof-dir="):
+							write_proof(d,dims,ops,arg.trim_prefix("--proof-dir="),s.phase)
+				if s.phase=="active":
+					check(sprites.has("hurt_0"),"short pixel burst on real incoming damage")
 				if s.phase not in ["warning","active"]:
 					check(v.is_empty(),"no fake telegraph outside danger")
 					continue
@@ -75,10 +89,10 @@ func _test() -> void:
 				check(ops.slice(-surface_count)==expected.slice(1,1+surface_count),"post-occlusion rim and phase match palette")
 				if phase==F.Phase.ACTIVE:
 					for stripe in expected.slice(3):
-						check(ops.find(stripe)>=0 and ops.find(stripe)<ops.find(actor) and ops.find(stripe)<ops.find(ram),
+						check(ops.find(stripe)>=0 and ops.find(stripe)<ops.find(actor) and ops.find(stripe)<ops.find(enemy_sprite),
 							"hazard hatch stays on ground, not on characters")
 				var fill_index := ops.find(expected[0])
-				check(fill_index>=0 and fill_index<ops.find(actor) and fill_index<ops.find(ram), "danger fill is below both actors")
+				check(fill_index>=0 and fill_index<ops.find(actor) and fill_index<ops.find(enemy_sprite), "danger fill is below both actors")
 				for p: Vector2 in boundary:
 					var wp: Vector2 = arena.pointer_world_at(p,Vector2(s.x,s.y))
 					check(absf(wp.distance_to(Vector2(v.zone.x,v.zone.y))-v.zone.radius)<0.003,
@@ -87,11 +101,10 @@ func _test() -> void:
 				check(arena.art_commands().slice(-surface_count)==expected.slice(1,1+surface_count),
 					"debug art fallback never changes footprint geometry")
 				arena.art_enabled = true
-				if hero=="counter" and s.phase=="warning" or hero=="trapper" and s.phase=="active":
-					for arg in OS.get_cmdline_user_args():
-						if arg.begins_with("--proof-dir="):
-							write_proof(d,dims,ops,arg.trim_prefix("--proof-dir="),s.phase)
 			check(saw.has("warning") and saw.has("active") and saw.has("recover"),"real timed phase changes in duel")
+			for i in 9:
+				d.advance_seconds(1.0/60.0)
+			check(arena._impact_ops().is_empty(),"impact burst is gone after nine deterministic ticks")
 		d.start("trapper")
 		_key(d,KEY_E,true)
 		_key(d,KEY_E,false)
@@ -116,71 +129,123 @@ func _test() -> void:
 		var wall: PackedVector2Array = arena_edge[-1].points
 		check(wall[0]==arena.screen_point(Vector2(-C.LIMIT,-C.LIMIT)) and wall[3]==arena.screen_point(Vector2(-C.LIMIT,C.LIMIT)),
 			"visible wall matches reducer clamp exactly")
+		_boss_test(d,arena,dims)
 	if failures == 0:
 		print("DUEL QUARRY PASS checks=%d" % checks)
 	quit(1 if failures else 0)
 
-func _pos(p: Vector2) -> String:
-	return "%.3f,%.3f" % [p.x,p.y]
+func _boss_test(d: Control, arena: Control, dims: Vector2i) -> void:
+	check(d.start("counter","quarry_boss"),"load real Quarry boss")
+	for base in ["guardian","trapper","sentinel","elite","heart_phase1","heart_phase2"]:
+		for key in [base,base+"_attack"]:
+			var tex: Texture2D = arena.pixel_texture(key)
+			var dim := 72 if base.begins_with("heart") else 48
+			check(tex!=null and tex.get_size()==Vector2(dim,dim),"pack contains native pose "+key)
+			if tex==null:
+				return
+			var im := tex.get_image()
+			var all_binary := true
+			for y in im.get_height():
+				for x in im.get_width():
+					var alpha := im.get_pixel(x,y).a
+					if alpha!=0.0 and alpha!=1.0:
+						all_binary=false
+			check(all_binary,"pose has binary alpha "+key)
+	var seen := {}
+	var attacks := {}
+	var lunge_x := {}
+	while d.snapshot.outcome=="running" and d.snapshot.tick<1500:
+		var s: Dictionary = d.snapshot
+		var z := C.hazard(s)
+		var input := {"tick":s.tick+1,"actor_id":C.PLAYER,"move_x":0,"move_y":0,
+			"aim_x":signi(s.enemy_x-s.x),"aim_y":signi(s.enemy_y-s.y),"action_bits":0}
+		if input.aim_x==0 and input.aim_y==0:
+			input.aim_x = 1
+		if s.phase=="warning" and input.tick==z.from_tick:
+			input.action_bits=C.GUARD
+		elif s.phase!="active" and input.tick<s.riposte_until:
+			input.action_bits=C.LIGHT
+		var r := C.step(s,input)
+		check(r.ok,"real fixture reducer advances")
+		if not r.ok:
+			break
+		d.snapshot=r.state
+		d._sync_view()
+		s=d.snapshot
+		z=C.hazard(s)
+		var shape: String = z.get("behavior",z.get("shape","none"))
+		var branch := "%s-%s-%s"%[s.boss_phase,s.phase,shape]
+		var first := not seen.has(branch)
+		seen[branch]=true
+		if shape=="lunge" and s.phase=="active":
+			lunge_x[Vector2i(s.enemy_x,s.enemy_y)]=true
+		if not first and shape!="lunge":
+			continue
+		var ops: Array=arena.art_commands()
+		var expected := "heart_phase%d%s"%[s.boss_phase+1,"_attack" if s.phase=="active" and s.enemy_hp>0 else ""]
+		var boss := {}
+		for op: Dictionary in ops:
+			if op.get("key")==expected:
+				boss=op
+		check(not boss.is_empty(),"correct phase and action texture")
+		if boss.is_empty():
+			continue
+		var p: Vector2 = arena.screen_point(Vector2(s.enemy_x,s.enemy_y))
+		check(boss.pivot==p and boss.rect.position.distance_to(p-Vector2(36,68)*2.0)<0.001,
+			"pixel boss's invariant foot follows the authoritative world point")
+		if z.is_empty():
+			check(arena.threat_view().is_empty(),"phase transition never draws fake area")
+			continue
+		var v: Dictionary=arena.threat_view()
+		check(v.zone==z,"heart uses actual C.hazard")
+		var poly: PackedVector2Array=v.outline.duplicate()
+		poly.remove_at(poly.size()-1)
+		var edges := F.commands(poly,F.Phase.ACTIVE if s.phase=="active" else F.Phase.WINDUP)
+		check(ops.find(edges[0])>=0 and ops.find(edges[0])<ops.find(boss) and ops.find(edges[2])>ops.find(boss),
+			"the boss sprite cannot hide the announced boundary")
+		for q: Vector2 in poly:
+			var at: Vector2=arena.pointer_world_at(q,Vector2(s.x,s.y))-Vector2(z.x,z.y)
+			var error := absf(at.length()-z.get("radius",0)) if z.shape=="disk" else maxf(absf(absf(at.x)-z.half_x),absf(absf(at.y)-z.half_y))
+			check(error<0.005,"telegraph maps back to exact reducer geometry")
+		if shape=="lunge":
+			for op in arena._lunge_marker(z):
+				check(ops.find(op)>ops.find(boss),"same directional arrow rendered above the new boss")
+		attacks[shape] = true
+		if first and s.phase=="active" and (shape=="strip" or shape=="lunge"):
+			for arg in OS.get_cmdline_user_args():
+				if arg.begins_with("--proof-dir="):
+					write_proof(d,dims,ops,arg.trim_prefix("--proof-dir="),"boss-phase%d-%s"%[s.boss_phase+1,shape])
+	check(d.snapshot.outcome=="victory" and attacks.has("disk") and attacks.has("strip") and attacks.has("lunge")
+		and lunge_x.size()>1,"real boss exercises both phases, three footprints and movement")
 
-func _rect(r: Rect2) -> String:
-	return 'x="%s" y="%s" width="%s" height="%s"' % [r.position.x,r.position.y,r.size.x,r.size.y]
+func _vec(v: Vector2) -> Array:
+	return [v.x,v.y]
 
-func _rule(out: PackedStringArray, r: Rect2, color: String) -> void:
-	out.append('<rect %s fill="%s"/>'%[_rect(r),color])
-
-func _text(out: PackedStringArray, p: Vector2, s: String, px: int, color: String="#f0eee3") -> void:
-	out.append('<text x="%s" y="%s" fill="%s" font-family="DejaVu Sans" font-size="%d">%s</text>'%[p.x,p.y,color,px,s.xml_escape()])
+func _rect(r: Rect2) -> Array:
+	return [r.position.x,r.position.y,r.size.x,r.size.y]
 
 func write_proof(d: Control, dims: Vector2i, ops: Array, path: String, phase: String) -> void:
-	var out := PackedStringArray(['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">'%[dims.x,dims.y,dims.x,dims.y]])
-	var frame: Rect2 = d.arena.get_global_rect()
-	_rule(out,Rect2(Vector2.ZERO,Vector2(dims)),"#132024")
-	out.append('<defs><clipPath id="field"><rect %s/></clipPath></defs><g clip-path="url(#field)"><g transform="translate(%d %d)">'%[_rect(frame),frame.position.x,frame.position.y])
+	var rows: Array = []
+	var hud: Array = []
 	for op: Dictionary in ops:
+		var col: Color = op.color
+		var color := [col.r,col.g,col.b,col.a]
 		if op.type=="sprite":
-			var path_svg: String = A.ART_ROOT+op.key+".svg"
-			var body := FileAccess.get_file_as_string(path_svg)
-			var tex: Texture2D = A.ASSETS[op.key]
-			var rect: Rect2 = op.rect
-			var col: Color = op.color
-			var tint := ""
-			if col.r < 1.0 or col.g < 1.0 or col.b < 1.0:
-				var id := "tint_%d" % out.size()
-				out.append('<defs><filter id="%s" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="%s 0 0 0 0  0 %s 0 0 0  0 0 %s 0 0  0 0 0 1 0"/></filter></defs>'%[id,col.r,col.g,col.b])
-				tint = ' filter="url(#%s)"'%id
-			out.append('<g%s opacity="%s" transform="translate(%s %s) scale(%s %s)">'%[tint,col.a,rect.position.x,rect.position.y,rect.size.x/tex.get_width(),rect.size.y/tex.get_height()])
-			out.append(body.substr(body.find(">")+1).strip_edges().trim_suffix("</svg>"))
-			out.append("</g>")
+			rows.append({"type":"sprite", "path":d.arena.pixel_texture(op.key).resource_path.trim_prefix("res://"),
+				"rect":_rect(op.rect), "color":color})
 		else:
-			var points := PackedStringArray()
+			var points: Array = []
 			for p: Vector2 in op.points:
-				points.append(_pos(p))
-			var col: Color = op.color
-			if op.type=="line":
-				out.append('<polyline points="%s" fill="none" stroke="#%s" stroke-opacity="%s" stroke-width="%s"/>'%[" ".join(points),col.to_html(false),col.a,op.width])
-			else:
-				out.append('<polygon points="%s" fill="#%s" fill-opacity="%s"/>'%[" ".join(points),col.to_html(false),col.a])
-	out.append("</g></g>")
-	# HUD controls are a layout reconstruction from scene nodes, not Godot-drawn pixels.
-	for item in [d.counter_button,d.trapper_button,d.repeat_button]:
-		var r: Rect2 = item.get_global_rect()
-		_rule(out,r,"#293940" if item.disabled else "#34434a")
-		_text(out,r.position+Vector2(8,25),item.text,15,"#a7b4b6" if item.disabled else "#f0eee3")
-	_text(out,d.title_label.get_global_rect().position+Vector2(0,26),d.title_label.text,20)
-	_text(out,d.state_label.get_global_rect().position+Vector2(0,18),d.state_label.text,18)
+				points.append(_vec(p))
+			rows.append({"type":op.type, "points":points, "width":op.get("width",1), "color":color})
+	for item in [d.title_label,d.state_label,d.instruction,d.counter_button,d.trapper_button,d.repeat_button]:
+		hud.append({"text":item.text,"rect":_rect(item.get_global_rect()),"button":item is Button,
+			"disabled":item is Button and item.disabled})
+	var hp := []
 	for bar in [d.player_hp,d.enemy_hp]:
-		var r: Rect2 = bar.get_global_rect()
-		_rule(out,r,"#293940")
-		var value: float = bar.value/bar.max_value
-		_rule(out,Rect2(r.position,Vector2(r.size.x*value,r.size.y)),"#75ddc7" if bar==d.player_hp else "#ff9c8b")
-		_text(out,r.position+Vector2(-25 if bar==d.player_hp else -67,12),"Вы" if bar==d.player_hp else "Часовой",14)
-	var pos: Vector2 = d.instruction.get_global_rect().position
-	for line: String in d.instruction.text.split("\n"):
-		pos += Vector2(0,17)
-		_text(out,pos,line,13)
-	out.append("</svg>")
-	var file := FileAccess.open(path.path_join("duel-quarry-%dx%d-%s.svg"%[dims.x,dims.y,phase]),FileAccess.WRITE)
+		hp.append({"rect":_rect(bar.get_global_rect()),"fraction":bar.value/bar.max_value})
+	var data := {"size":[dims.x,dims.y], "arena":_rect(d.arena.get_global_rect()),"ops":rows,"hud":hud,"bars":hp}
+	var file := FileAccess.open(path.path_join("pixel-duel-%dx%d-%s.json"%[dims.x,dims.y,phase]),FileAccess.WRITE)
 	check(file!=null,"write visual proof")
 	if file:
-		file.store_string("\n".join(out))
+		file.store_string(JSON.stringify(data))
