@@ -1,0 +1,27 @@
+{
+  "files": {
+    "data/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "data/effects/slice.json": "4d955b070ffd85d30a34206f3771b6ff1d23b7f5d470f0c645dc75bea1b35969",
+    "data/enemies/slice.json": "cf26d4d3ce990f36f6a2691800c299a36fc98bb115c362d7d50e8f255631073c",
+    "data/items/catalog_v1.json": "4212a379f7b384d3ba95703dbbbf8eaca08f7941c0f9483e029d7bb51885f7f7",
+    "data/skills/slice.json": "0dba2f4974cc49d7ccfd1a5a26dd1a1ffc497e9969d11617e5b0f09900ebdda8",
+    "data/world/sluice_v1.json": "40cf7b5a9164f7e3efbf32366e4d492c332e16bbde548f93247c885b3fdd6afd",
+    "game/core/combat/fixture_combat.gd": "edb820bc12466196fa30d91eb16b0c945362a44e8fed478cc543e39cbe1e9014",
+    "game/core/content/catalog.gd": "7e61dd8dad9a48c33fb88638b3a8fbf89e021387a2bcb34616d8a9675ab04f76",
+    "game/core/expedition/authority.gd": "b84a8c6f2e3fd3d67f668d87154e272d8e3787777af18838c395fee2d2227d52",
+    "game/core/expedition/signature_policy.gd": "b8bf56712724b3854114a327805fed5d0ec4e2dd7fda1f317f97601d8b1021ad",
+    "game/core/items/catalog_v1.json": "4212a379f7b384d3ba95703dbbbf8eaca08f7941c0f9483e029d7bb51885f7f7",
+    "game/core/world/builtin_catalog.gd": "93450a6da21ad39767f62348875840910d0b4f3f7fc10b2c52078d1efda38353",
+    "tests/balance_input_profiles.gd": "dc3be0ad3329366835d024a5da72c8c9235cd4c84ccc1735fa0d0cd05699675d",
+    "tests/balance_live_boss.gd": "879d24424bf3e8a678715dfb3d869f05c39adeb965df26f60ce64e5319ef8882",
+    "tests/quarry_holdout_runner.gd": "a562e9bc3d610b739cd072daf4802450dd747e2b11235c2a89b7697a9e9ed1cb",
+    "tools/quarry-heldout-preregistration-v1.json": "50cd329e13206af0343d5abf9760e518f223063fc8291fed01561bdef13e13a8",
+    "tools/quarry-heldout-preregistration.py": "a6e12722b9e9e481f521ec8c48677c0deb26d04a53035b7da9c45156e6fd754f",
+    "tools/quarry-heldout-report.py": "08fae387e61b82e4cc4b349419c0d666d0c564979125e9cf8ca2bf32c8dc8305",
+    "tools/quarry-heldout-run.py": "d78e1f2605b5d2c13278f0a600e52f7e5d0b1fe62350c6191518d08eb735db4b"
+  },
+  "main_sha": "e9d2fedbb19791f9623d4fbc2243f82ba7c2b252",
+  "main_tree": "d5b48e7d3efc11256cde26a1c4a710e14bfd0573",
+  "manifest_sha256": "50cd329e13206af0343d5abf9760e518f223063fc8291fed01561bdef13e13a8",
+  "version": "quarry_runner_v1"
+}
