@@ -4,7 +4,10 @@ const Coordinator := preload("res://core/expedition/coordinator.gd")
 const Items := preload("res://core/items/item_resource.gd")
 const Desk := preload("res://ui/hub/hub.tscn")
 const Duel := preload("res://ui/duel/duel.tscn")
-const FanPractice := preload("res://training/fan_drill/drill.tscn")
+const PRACTICE := {
+	"fan_practice":preload("res://training/fan_drill/drill.tscn"),
+	"early_response_practice":preload("res://training/early_response/drill.tscn"),
+}
 
 # Tests supply their own empty private directory before the node enters the tree.
 var data_dir_override := ""
@@ -12,7 +15,8 @@ var session := Coordinator.new()
 var visual_effects := preload("res://ui/quarry/visual_effects.gd").new()
 var desk: Control
 var active_duel: Control
-var _fan_practice: Control
+var _practice: Control
+var _practice_source := ""
 var last_submission := {}
 const TERMINAL_HOLD_SECONDS := 0.4
 var _retired_duel: Control
@@ -47,28 +51,41 @@ func _ready() -> void:
 	visual_effects.changed.connect(_on_visual_effects_changed)
 	desk = Desk.instantiate()
 	desk.visual_effects = visual_effects
-	desk.fan_practice_available = true
+	desk.practice_lessons_available = true
 	add_child(desk)
 	desk.bind_session(session)
 	desk.combat_requested.connect(_open_duel)
-	desk.fan_practice_requested.connect(_open_fan_practice)
+	desk.practice_requested.connect(_open_practice)
 
-func _open_fan_practice() -> void:
-	if is_instance_valid(_fan_practice) or is_instance_valid(active_duel) or _retired_duel_id!=0 or not desk.is_visible_in_tree() or desk._stage!="hub":
+func _open_practice(lesson: String) -> void:
+	if not PRACTICE.has(lesson) or is_instance_valid(_practice) or is_instance_valid(active_duel) or not _ticket.is_empty() or _retired_duel_id!=0:
 		return
-	_fan_practice=FanPractice.instantiate()
-	_fan_practice.close_requested.connect(_close_fan_practice)
+	if not is_instance_valid(desk) or not desk.is_visible_in_tree() or desk._stage!="hub" or session.view().get("phase") not in ["hub","finished"]:
+		return
+	var view: Control=PRACTICE[lesson].instantiate()
+	_practice=view
+	_practice_source=lesson
+	# Scenes receive only presentation state and a return callback: no
+	# Coordinator, profile path, ticket, or combat result signal.
+	if view.has_method("set_camp_return"): view.set_camp_return()
+	view.close_requested.connect(_close_practice.bind(view))
 	desk.hide()
-	add_child(_fan_practice)
-	_fan_practice.set_reduced_effects(visual_effects.reduced)
+	add_child(view)
+	view.set_reduced_effects(visual_effects.reduced)
 
-func _close_fan_practice() -> void:
-	if not is_instance_valid(_fan_practice): return
-	_fan_practice.hide()
-	_fan_practice.queue_free()
-	_fan_practice=null
-	desk.show()
-	desk.restore_focus()
+func _close_practice(source: Control) -> void:
+	if not is_instance_valid(source) or source!=_practice: return
+	var prior:=_practice_source
+	_practice=null
+	_practice_source=""
+	source.set_process_input(false)
+	source.set_process_unhandled_input(false)
+	source.set_physics_process(false)
+	source.hide()
+	source.queue_free()
+	if is_instance_valid(desk):
+		desk.show()
+		desk.restore_focus(prior)
 
 func _show_problem(message: String) -> void:
 	var status := Label.new()
@@ -82,7 +99,7 @@ func _show_problem(message: String) -> void:
 	status.offset_bottom = -22
 
 func _open_duel(ticket: Dictionary) -> void:
-	if _retired_duel_id != 0:
+	if _retired_duel_id != 0 or is_instance_valid(_practice):
 		desk.cancel_combat(ticket)
 		return
 	if is_instance_valid(active_duel) or not _ticket.is_empty():
@@ -212,6 +229,9 @@ func _return_without_result() -> void:
 func _on_visual_effects_changed(reduced: bool) -> void:
 	if is_instance_valid(active_duel):
 		active_duel.arena.set_reduced_effects(reduced)
+
+	if is_instance_valid(_practice):
+		_practice.set_reduced_effects(reduced)
 
 func _toggle_pause() -> void:
 	if not is_instance_valid(active_duel):

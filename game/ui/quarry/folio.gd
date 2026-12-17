@@ -35,6 +35,7 @@ static func action_icon(id: String) -> String:
 	if id=="insurance" or id=="accept": return "latch"
 	if id=="fight": return "light"
 	if id=="fan_practice": return "fan"
+	if id=="early_response_practice": return "pulse"
 	return ""
 
 static func item_stats(item: Dictionary) -> Dictionary:

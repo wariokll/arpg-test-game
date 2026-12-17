@@ -77,6 +77,7 @@ python3 "$root/tests/world_risk_model.py"
 
 GODOT_BIN="$godot" bash "$root/tests/expedition_check.sh"
 RESUME_ALREADY_IMPORTED=1 GODOT_BIN="$godot" bash "$root/tests/battle_resume_check.sh"
+V2_TAPE_ALREADY_IMPORTED=1 GODOT_BIN="$godot" bash "$root/tests/training_v2_tape.sh"
 "$godot" --headless --path "$root/game" --script "$root/tests/expedition_signature_resolution.gd" 2>&1 | tee "$run/signature-resolution.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/signature-resolution.log"; then exit 1; fi
 grep -Eq '^EXPEDITION SIGNATURE RESOLUTION PASS checks=[1-9][0-9]*$' "$run/signature-resolution.log"
@@ -119,6 +120,12 @@ mkdir -p "$run/fan-drill-ledger"
 "$godot" --headless --path "$root/game" --script "$root/tests/fan_drill.gd" -- "$run/fan-drill-ledger" 2>&1 | tee "$run/fan-drill.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/fan-drill.log"; then exit 1; fi
 grep -Eq '^FAN DRILL checks=[1-9][0-9]* failures=0$' "$run/fan-drill.log"
+mkdir -p "$run/camp-practice-ledger"
+"$godot" --headless --path "$root/game" --script "$root/tests/camp_practice_routes.gd" -- "$run/camp-practice-ledger" 2>&1 | tee "$run/camp-practice.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/camp-practice.log"; then exit 1; fi
+grep -Eq '^CAMP PRACTICE checks=[1-9][0-9]* failures=0$' "$run/camp-practice.log"
+GODOT_BIN="$godot" bash "$root/tools/early-response-check.sh" source
+
 
 "$godot" --headless --path "$root/game" --script "$root/tests/terminal_linger.gd" 2>&1 | tee "$run/terminal-linger.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/terminal-linger.log"; then exit 1; fi

@@ -1,7 +1,7 @@
 extends Control
 ## Passive expedition desk. Caller owns the session and the combat scene.
 signal combat_requested(ticket: Dictionary)
-signal fan_practice_requested
+signal practice_requested(lesson: String)
 const QuarrySkin := preload("res://ui/quarry/skin.gd")
 const Folio := preload("res://ui/quarry/folio.gd")
 const ResumeNotice := preload("res://ui/quarry/battle_resume_notice.gd")
@@ -20,7 +20,7 @@ const Catalog := preload("res://core/items/item_catalog.gd")
 const Meta := preload("res://core/meta/expedition.gd")
 const SLOT := {"relic_1":"Реликвия I", "relic_2":"Реликвия II", "main_hand":"Основная рука", "off_hand":"Вторая рука", "head":"Голова", "body":"Корпус", "hands":"Перчатки", "feet":"Обувь"}
 const ORIGIN := {"counter":"Страж", "trapper":"Ловчий"}
-var fan_practice_available := false
+var practice_lessons_available := false
 var visual_effects: Object # Provided by the host; independent of the save and coordinator.
 var _session: Object
 var _snapshot := {}
@@ -198,8 +198,9 @@ func refresh(prefer := "") -> void:
 				if not _prepared_gear.is_empty():
 					_action("launch_geared","Начать с комплектом  ·  угроза %d  ·  %s" % [_selected_threat,ORIGIN[_selected]],_launch,true)
 				_action("launch","Выйти налегке  ·  угроза 0  ·  " + str(ORIGIN[_selected]),_launch.bind(true),true)
-				if fan_practice_available:
-					_action("fan_practice","Полигон  ·  Мина-веер",func(): fan_practice_requested.emit())
+				if practice_lessons_available:
+					_action("fan_practice","Полигон  ·  Мина-веер",func(): practice_requested.emit("fan_practice"))
+					_action("early_response_practice","Полигон  ·  Ранний ответ",func(): practice_requested.emit("early_response_practice"))
 				if is_instance_valid(visual_effects):
 					var effects:=_action("visual_effects",visual_effects.caption(),_toggle_visual_effects)
 					effects.tooltip_text=visual_effects.hint()
@@ -543,9 +544,10 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_VISIBILITY_CHANGED and is_node_ready() and is_visible_in_tree():
 		call_deferred("restore_focus")
 
-func restore_focus() -> void:
+func restore_focus(preferred: String = "") -> void:
 	if not is_inside_tree() or not is_visible_in_tree(): return
-	var chosen: Button = _buttons.get(_memory.get(_stage,""))
+	var target: String = preferred if not preferred.is_empty() else _memory.get(_stage,"")
+	var chosen: Button = _buttons.get(target)
 	if not is_instance_valid(chosen) or chosen.disabled:
 		for button in _order:
 			if not button.disabled:

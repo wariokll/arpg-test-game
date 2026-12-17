@@ -30,12 +30,14 @@ func _run():
 	hub=host.desk
 	var before:=digest_dir(args[0])
 	var authority: Dictionary=host.session.view()
-	for i in hub._order.size()-2:pad(JOY_BUTTON_DPAD_DOWN)
+	for i in hub._order.size():
+		if focus_id()=="fan_practice":break
+		pad(JOY_BUTTON_DPAD_DOWN)
 	await settle()
 	expect(focus_id()=="fan_practice","camp's optional training works by controller focus")
 	pad(JOY_BUTTON_A)
 	await settle()
-	drill=host._fan_practice
+	drill=host._practice
 	if not is_instance_valid(drill):expect(false,"open training");quit(1);return
 	drill.set_physics_process(false)
 	expect(not hub.visible and not is_instance_valid(host.active_duel) and host.session.challenge_ticket().is_empty(),"training cannot be a battle ticket")
@@ -73,7 +75,7 @@ func _run():
 		expect(rect.encloses(drill.arena.get_global_rect()) and drill.arena.size.y>size.y*0.55,"battlefield is usable at "+str(size))
 		expect(rect.encloses(drill.result_label.get_global_rect()) and rect.encloses(drill.exit_button.get_global_rect()),"result and exit are not clipped at "+str(size))
 	pad(JOY_BUTTON_BACK);await settle()
-	expect(not is_instance_valid(host._fan_practice) and hub.visible and host.session.view()==authority and host.session.challenge_ticket().is_empty(),"Back returns directly to unchanged camp authority")
+	expect(not is_instance_valid(host._practice) and hub.visible and host.session.view()==authority and host.session.challenge_ticket().is_empty(),"Back returns directly to unchanged camp authority")
 	expect(focus_id()=="fan_practice" and digest_dir(args[0])==before,"same focus and every campaign file byte-for-byte")
 	drill=DrillScene.instantiate();root.add_child(drill);await settle()
 	expect(drill.lesson=="center" and drill.snapshot.tick==0,"standalone entry works without a host")
