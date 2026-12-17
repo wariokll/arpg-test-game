@@ -79,3 +79,29 @@ for rendering. Collision, time and telemetry are still decided by the
 fixed-tick reducer. `tests/duel_playable_challenge.gd` covers both instruments
 of control, both hazards and terminal submission; it does not claim a rating
 for game feel, a physical gamepad test, or that the full expedition is wired.
+
+### Profile-specific presentation (isolated; no expedition activation)
+
+With an actually active signature in a reducer snapshot, the Arena renders
+`trap_fan` from `Core.mine_geometry` and the Core's exact fan-containment
+predicate. Project the two convex hulls of accepted integer world points.
+They have no disk, no central fill and no over-approximate angular sector.
+Geometry is cached in the two canonical orientations; the other directions are
+quarter turns. Outline and cold charge ticks describe the unarmed device;
+the charge reaches completion at `armed_tick`, and the two lobes fill only
+once a new entry can actually detonate it (strictly after `armed_tick`).
+Changing aim after placement does not steer it. When consumed/expired, the
+renderer no longer displays the zone.
+
+Counterpulse uses **only** a short direction arrow, not a sector, cone or
+distance ruler. It uses the actual accepted frame's aim and a matching
+profile damage/miss event for the same tick, and lasts eight ticks. Guard and
+ordinary light events cannot generate that arrow. Neither feature changes
+the camera, hit test, simulation, tickets, persistence, or source of rules.
+Existing expeditions still start with no combat signatures enabled.
+
+Run `godot --headless --path game --script "$PWD/tests/duel_playable_signatures.gd"`
+for both board sizes, real keyboard/pad commands, exact integer lattice
+occupancy in two canonical + two rotated orientations, timing, and cue expiry.
+The script opts into signatures using a reducer fixture directly, not the
+live expedition ticket or save path.

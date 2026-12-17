@@ -19,6 +19,9 @@ grep -Eq '^COMBAT PASS checks=[1-9][0-9]* ' "$run/combat.log"
 "$godot" --headless --path "$root/game" --script "$root/tests/combat_signatures.gd" 2>&1 | tee "$run/combat-signatures.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/combat-signatures.log"; then exit 1; fi
 grep -Eq '^COMBAT SIGNATURES PASS checks=[1-9][0-9]*$' "$run/combat-signatures.log"
+"$godot" --headless --path "$root/game" --script "$root/tests/skill_pair_lab.gd" 2>&1 | tee "$run/skill-pair-lab.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/skill-pair-lab.log"; then exit 1; fi
+grep -Eq '^SKILL PAIR LAB checks=[1-9][0-9]* failures=0$' "$run/skill-pair-lab.log"
 GODOT_BIN="$godot" bash "$root/tests/items_check.sh"
 bash "$root/tools/verify-data.sh"
 GODOT_BIN="$godot" bash "$root/tools/validator/test.sh"
@@ -38,7 +41,7 @@ THREAT_TEST_ALREADY_IMPORTED=1 GODOT_BIN="$godot" bash "$root/tests/live_threat_
 "$godot" --headless --path "$root/game" --script "$root/tests/art_quarry.gd"
 GODOT_BIN="$godot" bash "$root/tests/meta_store_check.sh"
 
-for scenario in combat_elite combat_boss world_graph duel_quarry; do
+for scenario in combat_elite combat_boss world_graph duel_quarry duel_playable_signatures; do
     extra=()
     if [[ $scenario == world_graph ]]; then extra=(-- "$root/data/world/sluice_v1.json"); fi
     "$godot" --headless --path "$root/game" --script "$root/tests/$scenario.gd" "${extra[@]}" 2>&1 | tee "$run/$scenario.log"
@@ -48,6 +51,7 @@ grep -Eq '^ELITE PASS checks=[1-9][0-9]*$' "$run/combat_elite.log"
 grep -Eq '^BOSS PASS checks=[1-9][0-9]*$' "$run/combat_boss.log"
 grep -Eq 'World graph: [1-9][0-9]* assertions; .*failures=0$' "$run/world_graph.log"
 grep -Eq '^DUEL QUARRY PASS checks=[1-9][0-9]*$' "$run/duel_quarry.log"
+grep -Eq '^DUEL SIGNATURE ART PASS checks=[1-9][0-9]*$' "$run/duel_playable_signatures.log"
 python3 "$root/tests/world_risk_model.py"
 
 GODOT_BIN="$godot" bash "$root/tests/expedition_check.sh"

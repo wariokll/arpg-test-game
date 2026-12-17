@@ -25,7 +25,7 @@ for platform in Linux Windows; do
     grep -Eq '^PIXEL HUD checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel-hud.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/art_quarry.gd") 2>&1 | tee "$run/$platform.art.log"
     grep -Eq '^quarry checks=[1-9][0-9]* failures=0$' "$run/$platform.art.log"
-    for scenario in combat_elite combat_boss world_graph duel_quarry; do
+    for scenario in combat_elite combat_boss world_graph duel_quarry duel_playable_signatures; do
         extra=()
         if [[ $scenario == world_graph ]]; then extra=(-- "$root/data/world/sluice_v1.json"); fi
         (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/$scenario.gd" "${extra[@]}") 2>&1 | tee "$run/$platform.$scenario.log"
@@ -34,6 +34,7 @@ for platform in Linux Windows; do
     grep -Eq '^BOSS PASS checks=[1-9][0-9]*$' "$run/$platform.combat_boss.log"
     grep -Eq 'World graph: [1-9][0-9]* assertions; .*failures=0$' "$run/$platform.world_graph.log"
     grep -Eq '^DUEL QUARRY PASS checks=[1-9][0-9]*$' "$run/$platform.duel_quarry.log"
+    grep -Eq '^DUEL SIGNATURE ART PASS checks=[1-9][0-9]*$' "$run/$platform.duel_playable_signatures.log"
     for scene in pixel_folio pixel_scroll terminal_linger; do
         mkdir -p "$run/$platform.$scene-ledger"
         (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/$scene.gd" -- "$run/$platform.$scene-ledger") 2>&1 | tee "$run/$platform.$scene.log"
@@ -41,6 +42,8 @@ for platform in Linux Windows; do
     grep -Eq '^PIXEL FOLIO checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel_folio.log"
     grep -Eq '^PIXEL SCROLL checks=[1-9][0-9]* failures=0$' "$run/$platform.pixel_scroll.log"
     grep -Eq '^TERMINAL LINGER PASS checks=[1-9][0-9]*$' "$run/$platform.terminal_linger.log"
+    (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/skill_pair_lab.gd") 2>&1 | tee "$run/$platform.skill-pair-lab.log"
+    grep -Eq '^SKILL PAIR LAB checks=[1-9][0-9]* failures=0$' "$run/$platform.skill-pair-lab.log"
     mkdir -p "$run/$platform.host-ledger"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/duel_playable_challenge.gd") 2>&1 | tee "$run/$platform.challenge.log"
     (cd -- "$run"; "$godot" --headless --main-pack "$pack" --script "$root/tests/host_expedition.gd" -- "$run/$platform.host-ledger") 2>&1 | tee "$run/$platform.host.log"

@@ -184,7 +184,7 @@ func advance_seconds(delta: float) -> int:
 	return count
 
 func _sync_view() -> void:
-	arena.observe_snapshot(snapshot,last_events)
+	arena.observe_snapshot(snapshot,last_events,last_frame)
 	player_hp.value = snapshot.hp
 	enemy_hp.value = snapshot.enemy_hp
 	var outward := not _challenge.is_empty()

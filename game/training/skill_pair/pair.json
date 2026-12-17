@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "shove": {"origin":"counter","label":"Сдвиг щитом","reach":256,"push":300,"diagonal_push":212,"cost":3,"cap":3,"cooldown":30},
+  "return_thread": {"origin":"trapper","label":"Возвратная нить","duration":78,"cooldown":75,"recast_delay":8}
+}

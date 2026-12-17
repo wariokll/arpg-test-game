@@ -3,6 +3,9 @@ extends Control
 const C := preload("res://core/combat/fixture_combat.gd")
 const F := preload("res://art/quarry/footprint.gd")
 const Animator := preload("res://art/pixel_quarry/animator.gd")
+const SignatureView := preload("res://ui/duel/signature_view.gd")
+const FAN_COLD := Color("#91bfc2")
+const FAN_LIVE := Color("#80e5de")
 const INK := Color("#19262b")
 const TEXT := Color("#f0eee3")
 const WARD := Color("#75ddc7")
@@ -36,6 +39,7 @@ const ASSETS := {
 var _actors: Dictionary = {}
 var animator := Animator.new()
 var snapshot := {}
+var _pulse := {}
 var art_enabled := true # Regression view: do not hide hazards when no actor art is shown.
 
 func _ready() -> void:
@@ -53,7 +57,12 @@ func _ready() -> void:
 func pixel_texture(key: String) -> Texture2D:
 	return ASSETS.get(key,_actors.get(key))
 
-func observe_snapshot(next: Dictionary, events: Array) -> void:
+func observe_snapshot(next: Dictionary, events: Array, accepted_frame: Dictionary = {}) -> void:
+	if next.get("tick",0)<snapshot.get("tick",0) or next.get("active_signature")!=snapshot.get("active_signature"):
+		_pulse={}
+	var observed := SignatureView.pulse(next,events,accepted_frame)
+	if not observed.is_empty() and _pulse.get("tick")!=observed.tick:
+		_pulse=observed
 	animator.observe(snapshot,next,events)
 	snapshot = next
 	set_process(not next.is_empty() and next.get("outcome") != "running" and animator.settled < Animator.TERMINAL_SECONDS)
@@ -201,9 +210,72 @@ func _impact_ops() -> Array:
 		ops.append(_sprite("%s_%d"%[effect.key,phase],screen_point(effect.at)+Vector2(0,-27),Vector2(22,22),2.0))
 	return ops
 
+func signature_mine_view() -> Dictionary:
+	var visual := SignatureView.mine(snapshot)
+	if not visual.is_empty():
+		var p := Vector2(visual.zone.x,visual.zone.y)
+		var panels := []
+		for hull: PackedVector2Array in visual.hulls:
+			var projected := PackedVector2Array()
+			for q in hull:
+				projected.append(screen_point(p+q))
+			panels.append(projected)
+		visual.panels=panels
+	return visual
+
+func _fan_ops(visual: Dictionary) -> Array:
+	var ops: Array = []
+	var tint := FAN_LIVE if visual.eligible else FAN_COLD
+	for p: PackedVector2Array in visual.panels:
+		if visual.eligible:
+			var fill := _fill(p,Color(tint,0.22))
+			fill["signature_visual"]="fan_lobe"
+			ops.append(fill)
+		var rim := p.duplicate()
+		rim.append(p[0])
+		var edges := [F.line_cmd(rim,INK,4.0),F.line_cmd(rim,tint,2.1 if visual.eligible else 1.5)]
+		for edge: Dictionary in edges:
+			edge["signature_visual"]="fan_rim"
+			ops.append(edge)
+	var at := Vector2(visual.zone.x,visual.zone.y)
+	var heading := Vector2(visual.zone.heading_x,visual.zone.heading_y).normalized()
+	var device := screen_point(at-heading*30)
+	# Square charge ticks behind the mouth, never a centered blast marker.
+	for i in 6:
+		var pip := device + Vector2((i-2.5)*5,0)
+		var bar := PackedVector2Array([pip+Vector2(-1,0),pip+Vector2(1,0)])
+		ops.append(F.line_cmd(bar,INK,5.0))
+		ops.append(F.line_cmd(bar,tint if visual.progress>=float(i+1)/6.0 else Color("#51737a"),2.6))
+	return ops
+
+func signature_pulse_ops() -> Array:
+	if _pulse.is_empty():
+		return []
+	var age: int = snapshot.tick-_pulse.tick+floori(animator.settled*C.HZ)
+	if age<0 or age>=SignatureView.PULSE_TICKS:
+		return []
+	var axis: Vector2 = _pulse.aim.normalized()
+	var normal := Vector2(-axis.y,axis.x)
+	var at: Vector2 = _pulse.at
+	# A foot-side UI glyph, not a world-space hit marker. Offset uniformly
+	# so it remains readable over the nearest-native character silhouettes.
+	var cue_offset := Vector2(0,18)
+	var tip := screen_point(at+axis*110)+cue_offset
+	var base := at+axis*82
+	var stem := PackedVector2Array([screen_point(at+axis*62)+cue_offset,tip])
+	var head := PackedVector2Array([screen_point(base+normal*17)+cue_offset,tip,screen_point(base-normal*17)+cue_offset])
+	var bright := Color(Color("#b5fff1") if _pulse.hit else FAN_COLD,1.0-float(age)/SignatureView.PULSE_TICKS)
+	var ops := [F.line_cmd(stem,INK,5),F.line_cmd(head,INK,5),F.line_cmd(stem,bright,2.7),F.line_cmd(head,bright,2.7)]
+	for op: Dictionary in ops:
+		op["signature_visual"]="pulse_direction"
+	return ops
+
 func _mine_ops() -> Array:
 	if snapshot.mine_placed < 0:
 		return []
+	if snapshot.get("active_signature") == "trap_fan":
+		var visual := signature_mine_view()
+		return _fan_ops(visual) if not visual.is_empty() else []
 	var at := Vector2(snapshot.mine_x, snapshot.mine_y)
 	var p := screen_point(at)
 	var device := PackedVector2Array([p+Vector2(0,-6),p+Vector2(10,0),p+Vector2(0,6),p+Vector2(-10,0),p+Vector2(0,-6)])
@@ -291,7 +363,12 @@ func art_commands() -> Array:
 		return ops
 	ops.append_array(_field_ops())
 	ops.append_array(_set_ops())
-	ops.append_array(_mine_ops())
+	var fan_rim := []
+	for op: Dictionary in _mine_ops():
+		if op.get("signature_visual") == "fan_rim":
+			fan_rim.append(op)
+		else:
+			ops.append(op)
 	var player := screen_point(Vector2(snapshot.x,snapshot.y))
 	ops.append_array(_travel_ops(player))
 	var danger := threat_view()
@@ -312,6 +389,10 @@ func art_commands() -> Array:
 		ops.append_array(_actor_ops(enemy,true))
 		ops.append_array(_actor_ops(player,false))
 	ops.append_array(_impact_ops())
+	# Keep silhouettes from masking the lobe boundary. Enemy warnings still
+	# receive the final rim layer and therefore the higher visual priority.
+	ops.append_array(fan_rim)
+	ops.append_array(signature_pulse_ops())
 	var above := mini(3,signal_ops.size()) if danger.get("mode")=="active" else signal_ops.size()
 	for i in range(1,above):
 		ops.append(signal_ops[i])
