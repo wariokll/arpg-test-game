@@ -29,9 +29,15 @@ func _run():
 	var start:=digest_dir(path)
 	var camp_state: Dictionary=host.session.view()
 	expect(hub._buttons.visual_effects.text.contains("обычно"),"default normal is visible before a battle")
-	for i in hub._order.size()-1:pad(JOY_BUTTON_DPAD_DOWN)
-	await settle()
-	expect(focus_id()=="visual_effects","camp setting is reachable by actual controller navigation")
+	for i in range(hub._order.size()):
+		if focus_id()=="visual_effects": break
+		pad(JOY_BUTTON_DPAD_DOWN)
+		await settle()
+	if focus_id()!="visual_effects":
+		printerr("FAIL: camp setting is unreachable by actual controller navigation")
+		quit(1)
+		return
+	expect(true,"camp setting is reachable by actual controller navigation")
 	pad(JOY_BUTTON_A)
 	expect(host.visual_effects.reduced and hub._buttons.visual_effects.text.contains("меньше"),"camp toggle applies on A")
 	expect(digest_dir(path)==start and host.session.view()==camp_state,"camp toggle does not read or write authority")
