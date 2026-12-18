@@ -56,7 +56,7 @@ func coast_frames()->Array:
 	var out:Array=[]
 	for i:int in range(1,57):
 		var move:=Vector2i.DOWN if i<=5 else (Vector2i.RIGHT if i<=52 else Vector2i.UP)
-		out.append({"tick":i,"actor_id":C.PLAYER,"move_x":move.x,"move_y":move.y,"aim_x":1,"aim_y":0,"action_bits":0})
+		out.append({"tick":i,"actor_id":C.PLAYER,"move_x":move.x,"move_y":move.y,"aim_x":move.x,"aim_y":move.y,"action_bits":0})
 	return out
 
 func no_legacy_slots(user:String)->bool:
