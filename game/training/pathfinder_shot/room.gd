@@ -14,7 +14,7 @@ const KEYS := [KEY_W,KEY_A,KEY_S,KEY_D,KEY_UP,KEY_LEFT,KEY_DOWN,KEY_RIGHT,KEY_E,
 const PAD := [JOY_BUTTON_A,JOY_BUTTON_B,JOY_BUTTON_Y,JOY_BUTTON_BACK,JOY_BUTTON_START,JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_RIGHT]
 const AXES := [JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y,JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y]
 const ARROWS := [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]
-const NEUTRAL_AXIS := 0.05
+const STICK_DEADZONE := 0.3 # Same radial test as Controls._quantize and the opt-in Spillway.
 
 var _lab:Dictionary={}
 var _frames:Array=[]
@@ -24,11 +24,13 @@ var _aim:=Vector2i.RIGHT
 var _arrow_keys:Dictionary={}
 var _held:Dictionary={}
 var _blocked:Dictionary={}
-var _axis_values:Dictionary={}
-var _axis_blocked:Dictionary={}
+var _sticks:Dictionary={"move":Vector2.ZERO,"aim":Vector2.ZERO}
+var _until_neutral:Dictionary={}
 var _seat:=0
 var _manual:=false
 var _focused:=true
+var _window_blurred:=false
+var _app_blurred:=false
 var _begun:=false
 var _closing:=false
 
@@ -41,12 +43,14 @@ func configure(seat:int,manual:=false)->bool:
 func _ready()->void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_sync_focus()
 	_reset()
 
 func _clear_inputs()->void:
 	for id:Variant in _held:_blocked[id]=true
-	for axis:Variant in _axis_values:
-		if absf(_axis_values[axis])>=NEUTRAL_AXIS:_axis_blocked[axis]=true
+	for stick:Variant in _sticks:
+		var pos:Vector2=_sticks[stick]
+		if not _neutral(pos):_until_neutral[stick]=true
 	_input_state=Controls.new()
 	_arrow_keys.clear()
 
@@ -59,23 +63,38 @@ func _reset()->void:
 	_begun=false
 	queue_redraw()
 
+func _neutral(pos:Vector2)->bool:
+	return pos.is_finite() and pos.length_squared()<STICK_DEADZONE*STICK_DEADZONE
+
+func _sync_focus()->void:
+	_focused=not _window_blurred and not _app_blurred and is_inside_tree() and (DisplayServer.get_name()=="headless" or get_window().has_focus())
+	if not _focused:_clear_inputs()
+	if is_inside_tree():queue_redraw()
+
 func _notification(what:int)->void:
 	match what:
-		NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-			_focused=false
-			_clear_inputs()
-			queue_redraw()
-		NOTIFICATION_WM_WINDOW_FOCUS_IN:
-			_focused=true
-			queue_redraw()
+		NOTIFICATION_WM_WINDOW_FOCUS_OUT:_window_blurred=true
+		NOTIFICATION_WM_WINDOW_FOCUS_IN:_window_blurred=false
+		NOTIFICATION_APPLICATION_FOCUS_OUT:_app_blurred=true
+		NOTIFICATION_APPLICATION_FOCUS_IN:_app_blurred=false
+		_:return
+	_sync_focus()
 
 func _axis_motion(e:InputEventJoypadMotion)->void:
 	if e.device!=_seat or e.axis not in AXES or not is_finite(e.axis_value) or absf(e.axis_value)>1.0:return
-	_axis_values[e.axis]=e.axis_value
-	if absf(e.axis_value)<NEUTRAL_AXIS:_axis_blocked.erase(e.axis)
-	elif not _focused or not _begun:_axis_blocked[e.axis]=true
-	if _focused and _begun and not _axis_blocked.has(e.axis):
-		_input_state.accept_event(e)
+	var kind:="move" if e.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y] else "aim"
+	var pos:Vector2=_sticks[kind]
+	if e.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_RIGHT_X]:pos.x=e.axis_value
+	else:pos.y=e.axis_value
+	_sticks[kind]=pos
+	var neutral:=_neutral(pos)
+	if neutral:_until_neutral.erase(kind)
+	elif not _focused or not _begun:_until_neutral[kind]=true
+	if _focused and _begun and not _until_neutral.has(kind):
+		# Hardware sends one coordinate at a time; the input adapter was
+		# cleared together. Forward the complete sampled pair on every update.
+		if kind=="move":_input_state.motion=pos
+		else:_input_state.stick=pos
 	get_viewport().set_input_as_handled()
 
 func _input(e:InputEvent)->void:
@@ -173,19 +192,54 @@ func _field()->Rect2:
 func _world(v:Vector2i)->Vector2:
 	return _field().get_center()+Vector2(v-Vector2i(_lab.body.x,_lab.body.y))*0.28
 
+# Clip a display segment using the same parameter on both coordinates.
+# This is only viewport geometry; the Lab owns the exact integer collision.
+static func _clip_segment(a:Vector2,b:Vector2,rect:Rect2)->PackedVector2Array:
+	var delta:=b-a
+	var lo:=0.0
+	var hi:=1.0
+	for axis:int in range(2):
+		var d:float=delta[axis]
+		if is_zero_approx(d):
+			if a[axis]<rect.position[axis] or a[axis]>rect.end[axis]:return PackedVector2Array()
+			continue
+		var first:float=(rect.position[axis]-a[axis])/d
+		var last:float=(rect.end[axis]-a[axis])/d
+		lo=maxf(lo,minf(first,last))
+		hi=minf(hi,maxf(first,last))
+		if lo>hi:return PackedVector2Array()
+	return PackedVector2Array([a+delta*lo,a+delta*hi])
+
 # Detached model consumed by the actual draw; coordinates come only from the
 # accepted frame and current projectile, never a lookahead or hit prediction.
 func visible_marks()->Dictionary:
 	if _lab.is_empty():return {}
 	var p:=Vector2i(_lab.body.x,_lab.body.y)
 	var hero:=_world(p)
-	var m:Dictionary={"aim_world":_aim,"hero":hero,"aim_to":hero+Vector2(_aim).normalized()*34,
-		"enemy":_world(Vector2i(_lab.body.enemy_x,_lab.body.enemy_y))}
+	var start:=_world(Vector2i(-C.LIMIT,-C.LIMIT))
+	var end:=_world(Vector2i(C.LIMIT,C.LIMIT))
+	var arena:=Rect2(start,end-start)
+	var field:=_field()
+	var area:=field.intersection(arena)
+	var corners:Array[Vector2]=[start,Vector2(end.x,start.y),end,Vector2(start.x,end.y)]
+	var lines:Array=[]
+	for i:int in range(4):
+		var line:=_clip_segment(corners[i],corners[(i+1)%4],field)
+		if line.size()==2 and not line[0].is_equal_approx(line[1]):lines.append(line)
+	var desired:=hero+Vector2(_aim).normalized()*34
+	var clipped:=_clip_segment(hero,desired,area)
+	var aim_to:Vector2=clipped[1] if clipped.size()==2 else hero
+	var m:Dictionary={"aim_world":_aim,"hero":hero,"aim_to":aim_to,"aim_clipped":not aim_to.is_equal_approx(desired),
+		"enemy":_world(Vector2i(_lab.body.enemy_x,_lab.body.enemy_y)),"arena_bounds":arena,"arena_clip":area,"boundary_lines":lines}
 	if not _lab.shot.is_empty():
 		m["shot_world"]=_lab.shot.at
 		m["shot"]=_world(_lab.shot.at)
 		m["shot_dir"]=Vector2(_lab.shot.delta).normalized()
 	return m
+
+func _draw_inside(a:Vector2,b:Vector2,area:Rect2,color:Color,width:float)->void:
+	var line:=_clip_segment(a,b,area)
+	if line.size()==2 and not line[0].is_equal_approx(line[1]):draw_line(line[0],line[1],color,width)
 
 func _word(p:Vector2, msg:String, size_px:int, tint:Color=WHITE)->void:
 	draw_string(ThemeDB.fallback_font,p,msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px,tint)
@@ -194,32 +248,39 @@ func _draw()->void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#101b25"))
 	if _lab.is_empty():return
 	var field:=_field()
-	draw_rect(field,FLOOR)
-	draw_rect(field,EDGE,false,1)
+	draw_rect(field,Color("#0b151d"))
 	var body:Dictionary=_lab.body
 	var m:=visible_marks()
+	var area:Rect2=m.arena_clip
+	draw_rect(area,FLOOR)
 	var z:=C.hazard(body)
 	if not z.is_empty():
 		var at:=_world(Vector2i(z.x,z.y))
 		var warn:=Color("#f87b69") if body.phase=="active" else Color("#bc9a50")
-		if z.shape=="disk" and field.grow(-32).has_point(at):
-			draw_arc(at,float(z.radius)*0.28,0,TAU,40,warn,2)
+		if z.shape=="disk":
+			var radius:float=float(z.radius)*0.28
+			var p0:=at+Vector2.RIGHT*radius
+			for i:int in range(1,41):
+				var p1:=at+Vector2.from_angle(TAU*float(i)/40.0)*radius
+				_draw_inside(p0,p1,area,warn,2)
+				p0=p1
 		elif z.shape=="strip":
 			var half:=Vector2(z.half_x,z.half_y)*0.28
-			var overlap:=field.intersection(Rect2(at-half,half*2))
+			var overlap:=area.intersection(Rect2(at-half,half*2))
 			if overlap.has_area():draw_rect(overlap,warn,false,2)
-	if field.has_point(m.enemy):draw_circle(m.enemy,10,TARGET)
-	draw_line(m.hero,m.aim_to,PLAYER,2)
-	draw_circle(m.aim_to,3,PLAYER)
+	for wall:PackedVector2Array in m.boundary_lines:draw_line(wall[0],wall[1],EDGE,2)
+	if area.grow(0.01).has_point(m.enemy):draw_circle(m.enemy,10,TARGET)
+	if not m.hero.is_equal_approx(m.aim_to):draw_line(m.hero,m.aim_to,PLAYER,2)
+	if not m.aim_clipped and area.grow(-3).has_point(m.aim_to):draw_circle(m.aim_to,3,PLAYER)
 	draw_circle(m.hero,8,PLAYER)
-	if m.has("shot") and field.grow(-7).has_point(m.shot):
-		draw_line(m.shot-m.shot_dir*9,m.shot+m.shot_dir*5,SHOT,3)
-		draw_circle(m.shot,4,SHOT)
+	if m.has("shot") and area.grow(0.01).has_point(m.shot):
+		_draw_inside(m.shot-m.shot_dir*9,m.shot+m.shot_dir*5,area,SHOT,3)
+		if area.grow(-4).has_point(m.shot):draw_circle(m.shot,4,SHOT)
 	_word(Vector2(24,32),"СЛЕДОПЫТ  /  ВЫСТРЕЛ НА ХОДУ",22,WHITE)
 	_word(Vector2(24,62),"Здоровье: %d  ·  Элитный противник: %d  ·  Кадр: %d"%[body.hp,body.enemy_hp,body.tick],16,WHITE)
 	var status:="Стрела в полёте" if m.has("shot") else ("Оружие готово" if body.tick+1>=body.light_ready else "Восстановление оружия")
 	if not _begun:status="Enter / A: начать тренировку"
-	elif not _focused:status="Пауза  ·  отпусти кнопки перед возвращением"
+	elif not _focused:status="Пауза  ·  отпусти кнопки и стики"
 	elif body.outcome!="running":status="Тренировка окончена  ·  R / Start: заново"
 	_word(Vector2(24,size.y-65),status,17,SHOT)
 	_word(Vector2(24,size.y-39),"WASD / левый стик: шаг    ·    Стрелки / правый стик: прицел",15,WHITE)
