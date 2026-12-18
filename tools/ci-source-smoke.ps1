@@ -65,6 +65,50 @@ $resumeTest = Join-Path $repo 'tests/battle_resume.gd'
 $pack = Join-Path $Scratch 'windows smoke.pck'
 Probe version @('--version') '^4\.8\.stable\.official\.6b1d9928d$'
 Probe import @('--headless','--path',$game,'--editor','--import','--quit')
+Probe quiet-excavation @('--headless','--path',$game,'--script','res://training/quiet_excavation/launch.gd','--','--check') '^QUIET PLAYABLE [1-9][0-9]* 0 paid=6 lift=9foreach ($mode in 'raw','pack') {
+    if ($mode -eq 'raw') {
+        $project = @('--headless','--path',$game)
+    } else {
+        Probe export @('--headless','--path',$game,'--export-pack','Windows pack smoke',$pack)
+        if ((Get-Item -LiteralPath $pack).Length -le 0) { throw 'Empty Windows smoke PCK' }
+        $project = @('--headless','--main-pack',$pack)
+    }
+    $ledger = (New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode ledger")).FullName.Replace('\','/')
+    Probe "$mode-bootstrap" ($project + @('--script',$bootstrap)) '^BOOTSTRAP PASS$'
+    Probe "$mode-host" ($project + @('--script',$hostTest,'--',$ledger)) '^HOST EXPEDITION checks=[1-9][0-9]* failures=0 ticks=[1-9][0-9]*$'
+    # Explicit, separate processes; share only a temporary profile for one mode.
+    $resumeLedger = (New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode battle resume ledger")).FullName.Replace('\','/')
+    Probe "$mode-battle-checkpoint" ($project + @('--script',$resumeTest,'--',$resumeLedger,'prepare_clean')) '^BATTLE RESUME PASS prepare_clean$'
+    Probe "$mode-battle-resume" ($project + @('--script',$resumeTest,'--',$resumeLedger,'resume_clean')) '^BATTLE RESUME PASS resume_clean$'
+    foreach ($case in 'pixel_hud','pixel_folio','pixel_scroll','pixel_signature_ui','pixel_signature_live_hud') {
+        $uiLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode $case")).FullName.Replace('\','/')
+        Probe "$mode-$case" ($project + @('--script',(Join-Path $repo "tests/$case.gd"),'--',$uiLedger)) '^PIXEL (HUD|FOLIO|SCROLL|SIGNATURE UI|SIGNATURE LIVE) checks=[1-9][0-9]* failures=0$'
+    }
+    $fanLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode fan drill")).FullName.Replace('\','/')
+    Probe "$mode-fan-drill" ($project + @('--script',(Join-Path $repo 'tests/fan_drill.gd'),'--',$fanLedger)) '^FAN DRILL checks=[1-9][0-9]* failures=0$'
+    $campPracticeLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode camp practice")).FullName.Replace('\','/')
+    Probe "$mode-camp-practice" ($project + @('--script',(Join-Path $repo 'tests/camp_practice_routes.gd'),'--',$campPracticeLedger)) '^CAMP PRACTICE checks=[1-9][0-9]* failures=0$'
+    $effectsLedger=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode effects")).FullName.Replace('\','/')
+    Probe "$mode-visual-effects" ($project + @('--script',(Join-Path $repo 'tests/visual_effects.gd'),'--',$effectsLedger)) '^VISUAL EFFECTS checks=[1-9][0-9]* failures=0$'
+    # Use distinct app-data for this pair of independent profile launches;
+    # neither settings nor their test artifacts belong to a supplied ledger.
+    $prefsRoot=(New-Item -ItemType Directory -Path (Join-Path $Scratch "$mode preferences profile")).FullName
+    $oldAppData=$childEnv.APPDATA
+    $oldXdgData=$childEnv.XDG_DATA_HOME
+    try {
+        $childEnv.APPDATA=$prefsRoot
+        $childEnv.XDG_DATA_HOME=$prefsRoot
+        $childEnv.ARPG_PREF_TEST_ROOT=$prefsRoot
+        foreach ($prefsPhase in 'write','read','broken') {
+            Probe "$mode-visual-prefs-$prefsPhase" ($project + @('--script',(Join-Path $repo 'tests/visual_preferences.gd'),'--',$prefsPhase)) "^VISUAL PREFS $prefsPhase checks=[1-9][0-9]* failures=0$"
+        }
+    } finally {
+        $childEnv.APPDATA=$oldAppData
+        $childEnv.XDG_DATA_HOME=$oldXdgData
+        $childEnv.Remove('ARPG_PREF_TEST_ROOT')
+    }
+}
+
 foreach ($mode in 'raw','pack') {
     if ($mode -eq 'raw') {
         $project = @('--headless','--path',$game)

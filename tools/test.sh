@@ -131,3 +131,8 @@ GODOT_BIN="$godot" bash "$root/tools/early-response-check.sh" source
 "$godot" --headless --path "$root/game" --script "$root/tests/terminal_linger.gd" 2>&1 | tee "$run/terminal-linger.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/terminal-linger.log"; then exit 1; fi
 grep -Eq '^TERMINAL LINGER PASS checks=[1-9][0-9]*$' "$run/terminal-linger.log"
+
+# Isolated prototype: viewport input only, no campaign profile or public build.
+"$godot" --headless --path "$root/game" --script res://training/quiet_excavation/launch.gd -- --check 2>&1 | tee "$run/quiet-excavation.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/quiet-excavation.log"; then exit 1; fi
+grep -Eq '^QUIET PLAYABLE [1-9][0-9]* 0 paid=6 lift=9$' "$run/quiet-excavation.log"
