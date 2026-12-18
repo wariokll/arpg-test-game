@@ -23,3 +23,12 @@ godot --headless --path game --script tests/linked_fuse.gd
 ```
 
 Source-only lab. No default mapping, new active input, paid resource, inventory award, new profile, loadout support, source/catalog pin migration, native output, PCK, or hosted release. Trace snapshots are diagnostics only; replay starts from genuine Core state and does not accept a snapshot as input. The public V1 normalizer rejects the new identifier.
+
+
+## Standalone playable comparison
+
+Open `res://training/linked_fuse/room.tscn` as its own scene. It is not a camp button, guardian mode, inventory item or campaign launch. There is one unchanged actual T0 Quarry boss. Pick ordinary or linked, then Upper or Lower: the choice highlights a lane and changes the instruction, not the enemy path and never the player's inputs. The board distinguishes the stock disk, isolated endpoint, dashed charging pair, and solid armed pair. The HUD uses the real arm tick, warns of the tick-after-arm rule, and counts only accepted trap damage. Tempo is deliberately reduced to 20 accepted ticks per real second for the drill; it ends after at most 96 accepted ticks or a real terminal outcome. The preview does not promise that the link is stronger; a stock approach can resolve the threat sooner.
+
+Keyboard: **1/2** item, **3/4** path, **Enter** start, **WASD** move, arrow keys aim, **E** plant, **R** return to choices. Pad device 0: **X** item, **Y** path, **A** start; left stick or D-pad moves, right stick aims, **Y** plants in the active lesson, **Start** returns. Menu and Start decisions take the matching physical release. In the linked task aim up and plant, release, then place downward from tick 25, lure diagonally left/upper or left/lower for seven ticks from t26, then continue left. The helper is an optional rehearsal, not scripted movement. To compare earlier stock interception, walk right, plant forward and withdraw before the turn.
+
+The separate Linux headless viewport smoke mounts the real scene, exercises the keyboard and one virtual pad seat through the real input path, checks both route selections, runs ordinary and linked under identical accepted frames per route, and independently replays all accepted events and the final state. A normal-clock case also advances without the manual clock used for deterministic inputs. The test isolates all app data and verifies it stays empty; the engine's test log is explicitly routed outside that directory. This is not a screenshot, a physical-pad claim, or campaign acceptance.
