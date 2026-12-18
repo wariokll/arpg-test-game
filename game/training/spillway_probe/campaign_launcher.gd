@@ -110,18 +110,44 @@ func _settle_crossing(source:Control)->void:
 		return
 	var ticket:=_crossing_ticket.duplicate(true)
 	if ticket.is_empty() or not session._typed_equal(ticket,session.crossing_ticket()):
-		_return_crossing(source,"Состояние изменилось. Переправа не подтверждена.",CROSSING_ROW)
+		var refreshed:=session.view()
+		if refreshed.get("ok",false):
+			_return_crossing(source,"",_current_route_focus(refreshed))
+		else:
+			_return_crossing(source,"Переправа не подтверждена. Проверьте состояние маршрута.",CROSSING_ROW)
 		return
 	# Close input before dispatch. The source supplies only its accepted tape;
 	# the coordinator replays it and alone decides whether the route advanced.
 	source.set_process_input(false)
 	source.set_physics_process(false)
-	var result:=session.dispatch({"kind":"water_complete","ticket":ticket,"frames":source.accepted_frames()})
+	var frames:Array=source.accepted_frames()
+	var result:=session.dispatch({"kind":"water_complete","ticket":ticket,"frames":frames})
 	_crossing_reply=result.duplicate(true)
-	if result.get("ok",false):
+	if _released_crossing(result,ticket,frames):
 		_return_crossing(source,"Переправа пройдена. Путь к Разлому открыт.","room_breach")
+	elif result.get("ok",false):
+		# An exact retry is acknowledged even if another instance has already
+		# advanced the route. Show the authoritative current view without news.
+		_return_crossing(source,"",_current_route_focus(result))
 	else:
 		_return_crossing(source,"Переправа не подтверждена. Проверьте состояние маршрута.",CROSSING_ROW)
+
+func _current_route_focus(result:Dictionary)->String:
+	var active:Variant=result.get("ticket")
+	return "fight" if result.get("phase")=="battle" and active is Dictionary and not active.is_empty() else ""
+
+func _released_crossing(result:Dictionary,ticket:Dictionary,frames:Array)->bool:
+	if typeof(result.get("ok"))!=TYPE_BOOL or not result.ok or result.get("phase")!="choose" \
+			or result.get("node")!="spillway" or ticket.get("node")!="spillway" \
+			or not ticket.get("run_id") is String or ticket.run_id.is_empty() or result.get("run_id")!=ticket.run_id \
+			or result.get("ticket")!={} or result.get("crossing_ticket")!={} \
+			or not ticket.get("challenge") is String or ticket.challenge.is_empty() or frames.is_empty():
+		return false
+	var choices:Variant=result.get("choices")
+	if not choices is Array or choices.size()!=1 or not choices[0] is Dictionary or choices[0].get("id")!="breach":
+		return false
+	var receipt:={"challenge":ticket.challenge,"ticks":frames.size(),"tape_sha":Coordinator.A.digest(frames),"next":"breach"}
+	return session._typed_equal(result.get("crossing_receipt"),receipt)
 
 func _return_crossing(source:Control,notice:String,preferred:String)->void:
 	if not is_instance_valid(source) or source!=_crossing:return

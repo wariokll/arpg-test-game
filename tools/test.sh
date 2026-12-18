@@ -218,9 +218,18 @@ ui_user="$water_ui/data/godot/app_userdata/ARPG Test Game"
 mkdir -p "$ui_user/quarry_campaign"
 cp -a -- "$stock_in" "$ui_user/expedition_v2"
 cp -a -- "$archive_in" "$ui_user/quarry_campaign/ward_study_campaign"
-for mode in create resume probe; do
+for mode in create resume probe race; do
+  ui_data="$water_ui/data"
+  if [[ "$mode" == resume ]]; then
+    # Freeze A/B's real crossing entrance before the ordinary success lane advances.
+    race_home="$water_ui/race-data/godot/app_userdata/ARPG Test Game/quarry_crossing"
+    mkdir -p "$race_home"
+    cp -a -- "$ui_user/quarry_crossing/water_crossing_v1" "$race_home/water_crossing_v1"
+  elif [[ "$mode" == race ]]; then
+    ui_data="$water_ui/race-data"
+  fi
   ARPG_WATER_UI_ROOT="$water_ui" HOME="$water_ui/home" \
-    XDG_DATA_HOME="$water_ui/data" XDG_CONFIG_HOME="$water_ui/config" \
+    XDG_DATA_HOME="$ui_data" XDG_CONFIG_HOME="$water_ui/config" \
     XDG_CACHE_HOME="$water_ui/cache" TMPDIR="$water_ui/tmp" \
     timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
     --script "$root/tests/spillway_campaign_ui.gd" -- "$mode" "$water_ui" \

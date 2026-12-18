@@ -206,14 +206,97 @@ func probe_cold(slot:String)->bool:
 	return check(host.session.challenge_ticket().get("encounter")=="quarry_boss" and host.session.view().crossing_receipt.ticks==39 \
 		and focus_is("fight") and manifest(slot)==before,"cold real menu reopens boss route without regrant, crossing replay or write")
 
+func open_race_room()->Control:
+	await boot()
+	var option:=row(Candidate.WATER_ROW)
+	if not check(option!=null and option.text.begins_with("Продолжить"),"real independent Continue row"):return null
+	option.grab_focus()
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	await wait_ui()
+	if not check(host.session is Water and focus_is(Candidate.CROSSING_ROW),"independent coordinator restores committed entrance"):return null
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	await wait_ui()
+	var current:Control=host._crossing
+	if not check(entered(current) and current._seat==ECHO_SEAT,"independent room mounted at zero"):return null
+	current.manual=true
+	return current
+
+func race_tape(view:Control)->Array:
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	joy(JOY_BUTTON_DPAD_RIGHT,true,ECHO_SEAT)
+	var steps:=true
+	for t:int in range(1,40):
+		if t==24:joy(JOY_BUTTON_B,true,ECHO_SEAT)
+		if t==25:joy(JOY_BUTTON_B,false,ECHO_SEAT)
+		steps=view.step() and steps
+	joy(JOY_BUTTON_DPAD_RIGHT,false,ECHO_SEAT)
+	var frames:Array=view.accepted_frames()
+	if not check(steps and view.paint_state().result=="crossed" and frames.size()==39 and frames[23].action_bits==C.DASH,
+			"actual seated pad emits canonical winning tape"):return []
+	return frames
+
+func race_replay(slot:String)->bool:
+	var original:=manifest(slot)
+	var room_a:=await open_race_room()
+	if not check(original.ok and is_instance_valid(room_a) and manifest(slot)==original,"A holds genuine crossing without any write"):return false
+	var a:Control=room_a
+	var host_a:Node=host
+	var co_a:Water=host_a.session
+	var t:Dictionary=co_a.crossing_ticket()
+	host_a.process_mode=Node.PROCESS_MODE_DISABLED
+	a.hide()
+	var room_b:=await open_race_room()
+	if not check(is_instance_valid(room_b) and host.session!=co_a and host.session.crossing_ticket()==t and manifest(slot)==original,
+			"B is an independent reader of the exact same committed entrance"):return false
+	var frames_b:=race_tape(room_b)
+	if frames_b.is_empty():return false
+	await wait_ui()
+	var cleared:=manifest(slot)
+	var co_b:Water=host.session
+	var released:=co_b.view()
+	if not check(cleared.ok and cleared!=original and focus_is("room_breach") and released.get("phase")=="choose" \
+			and host.desk._notice.contains("Переправа пройдена") and host._released_crossing(host._crossing_reply,t,frames_b),
+			"B release really receives the success text and next route focus"):return false
+	var cmd:=disk_event(slot,co_b._route_seq)
+	if not check(cmd.get("kind")=="water_complete" and co_b._typed_equal(cmd.get("frames"),frames_b),
+			"B actually committed the independently captured tape"):return false
+	var exact:=co_b.dispatch(cmd)
+	if not check(exact.get("retry",false) and host._released_crossing(exact,t,frames_b) and manifest(slot)==cleared,
+			"ordinary exact retry while still at released choice remains a confirmation"):return false
+	var bad:=exact.duplicate(true)
+	bad.crossing_receipt.tape_sha="a".repeat(64)
+	if not check(not host._released_crossing(bad,t,frames_b),"receipt digest mismatch alone cannot authorize success"):return false
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	await wait_ui()
+	var advanced:=manifest(slot)
+	var boss:=co_b.view()
+	if not check(advanced.ok and advanced!=cleared and boss.get("phase")=="battle" and boss.get("node")=="breach" \
+			and boss.get("ticket",{}).get("encounter")=="quarry_boss" and focus_is("fight"),
+			"B genuinely enters the boss before A sends its own completion"):return false
+	host.free()
+	host=host_a
+	host_a.process_mode=Node.PROCESS_MODE_INHERIT
+	a.show()
+	await wait_ui()
+	if not check(entered(a) and co_a.crossing_ticket()==t,"A still owns the genuine earlier crossing view and empty local tape"):return false
+	var frames_a:=race_tape(a)
+	if frames_a.is_empty():return false
+	await wait_ui()
+	var late:Dictionary=host._crossing_reply
+	var live:Dictionary=co_a.view()
+	return check(late.get("ok",false) and late.get("retry",false) and co_a._typed_equal(frames_a,frames_b) \
+		and live==boss and not is_instance_valid(host._crossing) and focus_is("fight") \
+		and host.desk._notice.is_empty() and not host.desk._alert.visible and manifest(slot)==advanced,
+		"A stale exact retry adopts true boss view quietly, with Fight focus and no disk mutation")
+
 func _run()->void:
 	var a:=OS.get_cmdline_user_args()
-	if a.size()!=2 or a[0] not in ["create","resume","probe"]:quit(2);return
+	if a.size()!=2 or a[0] not in ["create","resume","probe","race"]:quit(2);return
 	var f:=a[1].simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
 	var user:=ProjectSettings.globalize_path("user://").simplify_path()
 	if not f.is_absolute_path() or f!=OS.get_environment("ARPG_WATER_UI_ROOT") or not f.get_file().begins_with("arpg-water-ui.") \
-		or not Water._safe_chain(f) or data!=f.path_join("data") or not user.begins_with(data+"/"):
+		or not Water._safe_chain(f) or data!=f.path_join("race-data" if a[0]=="race" else "data") or not user.begins_with(data+"/"):
 		quit(2);return
 	root.content_scale_size=Vector2i.ZERO
 	root.size=Vector2i(1280,720) if a[0]=="resume" else Vector2i(800,600)
@@ -223,5 +306,6 @@ func _run()->void:
 		"create":ok=await create_and_leave(slot)
 		"resume":ok=await continue_and_cross(slot)
 		"probe":ok=await probe_cold(slot)
+		"race":ok=await race_replay(slot)
 	print("SPILLWAY CAMPAIGN UI %s checks=%d failures=%d" % [a[0],checks,failures])
 	quit(0 if ok and failures==0 else 1)
