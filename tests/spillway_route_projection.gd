@@ -1,5 +1,5 @@
 extends "./host_expedition.gd"
-const Projection:=preload("res://training/spillway_probe/route_projection.gd")
+const RouteProjection:=preload("res://training/spillway_probe/route_projection.gd")
 const DuelScene:=preload("res://ui/duel/duel.tscn")
 
 func bytes_at(dir:String)->Dictionary:
@@ -34,7 +34,7 @@ func proof(dir:String)->bool:
 	press("item_"+str(beacon.offers[0].instance_id))
 	press("accept")
 	if not check(host.desk._buttons.has("room_spillway") and host.session.view().owned.has(beacon.offers[0].instance_id),"genuine offered branch"):return false
-	check(Projection.observe(Projection.MODE,host.session._state).is_empty(),"before enter no projection")
+	check(RouteProjection.observe(RouteProjection.MODE,host.session._state).is_empty(),"before enter no projection")
 	press("room_spillway")
 	var ticket:Dictionary=host.session.challenge_ticket()
 	if not check(ticket.get("node")=="spillway" and ticket.get("encounter")=="fixture","stock uses ordinary battle"):return false
@@ -48,26 +48,26 @@ func proof(dir:String)->bool:
 	var old_seq:int=host.session._route_seq
 	if not check(old.phase=="battle" and not old.battle_resumable,"only enter, not battle_open"):return false
 	var folded:Dictionary=host.session._state.duplicate(true)
-	var obs:=Projection.observe(Projection.MODE,folded)
+	var obs:=RouteProjection.observe(RouteProjection.MODE,folded)
 	if not check(not obs.is_empty() and not obs.authoritative and obs.source=={"run":ticket.run_id,"legacy_challenge":ticket.challenge,"origin":ticket.origin} and obs.exit=="breach","detached projection bound to old route observation"):return false
 	check(obs.arena.tick==0 and obs.arena.water.phase=="warning" and obs.arena.water.zone.half_x==264 and obs.arena.water.zone.half_y==96 and obs.arena.water.zone.from_tick==25,"initial water geometry")
 	for spec in [["dash",39,"crossed",12],["shore",56,"crossed",12],["center",61,"death",0],["idle",61,"incomplete",12],["dash",38,"incomplete",12]]:
-		var r:=Projection.project(Projection.MODE,folded,{"source":obs.source,"frames":physical(spec[0],spec[1])})
+		var r:=RouteProjection.project(RouteProjection.MODE,folded,{"source":obs.source,"frames":physical(spec[0],spec[1])})
 		check(r.get("ok",false) and r.tick==spec[1] and r.result==spec[2] and r.view.hp==spec[3],"playback "+str(spec))
-	var other:=obs.source.duplicate(true)
+	var other:Dictionary=obs.source.duplicate(true)
 	other.legacy_challenge="a".repeat(64)
-	check(Projection.project(Projection.MODE,folded,{"source":other,"frames":physical("dash",39)}).get("error")=="projection_context","correlation mismatch")
-	check(Projection.observe("unknown",folded).is_empty() and Projection.observe(Projection.MODE,ticket).is_empty() and Projection.observe(Projection.MODE,old).is_empty(),"no public view or ticket promotion")
-	check(Projection.project(Projection.MODE,folded,{"source":obs.source,"frames":physical("dash",40)}).get("error")=="post_terminal","terminal suffix refused")
+	check(RouteProjection.project(RouteProjection.MODE,folded,{"source":other,"frames":physical("dash",39)}).get("error")=="projection_context","correlation mismatch")
+	check(RouteProjection.observe("unknown",folded).is_empty() and RouteProjection.observe(RouteProjection.MODE,ticket).is_empty() and RouteProjection.observe(RouteProjection.MODE,old).is_empty(),"no public view or ticket promotion")
+	check(RouteProjection.project(RouteProjection.MODE,folded,{"source":obs.source,"frames":physical("dash",40)}).get("error")=="post_terminal","terminal suffix refused")
 	var illegal:=physical("dash",1)
 	illegal[0].action_bits=C.LIGHT
-	check(Projection.project(Projection.MODE,folded,{"source":obs.source,"frames":illegal}).get("error")=="only_transit_controls","stock strike rejected by projection")
+	check(RouteProjection.project(RouteProjection.MODE,folded,{"source":obs.source,"frames":illegal}).get("error")=="only_transit_controls","stock strike rejected by projection")
 	var duel:Control=DuelScene.instantiate()
 	check(not duel.begin_challenge(obs) and not host.session.resume_battle(obs).ok and not host.session.dispatch(obs).ok,"live consumers refuse diagnostic")
 	duel.free()
 	obs.arena.water.zone.half_x=1
 	obs.source.run="wrong"
-	var again:=Projection.observe(Projection.MODE,folded)
+	var again:=RouteProjection.observe(RouteProjection.MODE,folded)
 	check(again.arena.water.zone.half_x==264 and host.session.challenge_ticket()==ticket and bytes_at(dir)==before,"no writes or exposed aliases")
 	if not await fight_desk("fixture"):return false
 	var done:Dictionary=host.session.view()
