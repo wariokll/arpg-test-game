@@ -4,6 +4,7 @@ const Stock := preload("res://core/expedition/coordinator.gd")
 const StdHost := preload("res://ui/expedition_host/host.gd")
 const Room := preload("res://training/spillway_probe/room.gd")
 const FixtureItems := preload("res://core/items/item_resource.gd")
+const Launcher := preload("res://ui/expedition_host/launcher.gd")
 
 class WaterHost extends StdHost:
 	func _open_profile(dir:String)->Dictionary:
@@ -138,23 +139,6 @@ func settle_entry(slot:String)->bool:
 	return check(added.size()==2 and added.has("route/%06d.event"%(seq+1)) and added.has("route/%06d.tip"%(seq+1)) \
 		and disk.rows.keys().all(func(rel):return after.rows.get(rel)==disk.rows[rel]),"one event and tip; ledger, scope and prior WAL bytes intact")
 
-func incomplete_copy(slot:String,rows:Dictionary,seq:int)->bool:
-	var parent:=slot.get_base_dir().path_join("reject")
-	var fork:=parent.path_join(Water.SLOT)
-	if DirAccess.make_dir_absolute(parent)!=OK or DirAccess.make_dir_absolute(fork)!=OK:return false
-	for rel:String in rows:
-		var dst:=fork.path_join(rel)
-		if rel.ends_with("/"):
-			if DirAccess.make_dir_absolute(dst)!=OK:return false
-		elif DirAccess.copy_absolute(slot.path_join(rel),dst)!=OK:return false
-	if DirAccess.remove_absolute(fork.path_join("route/%06d.tip"%seq))!=OK:return false
-	var bytes:=manifest(fork)
-	var broken:=Water.new()
-	var denied:=broken.open_water(fork,FixtureItems.copy_v1())
-	var fresh:=Water.new()
-	return check(bytes.ok and not denied.ok and not fresh.create_water(fork,FixtureItems.copy_v1()).ok \
-		and manifest(fork)==bytes,"separate unmarked copy is not repaired or reset")
-
 func cold_terminal(slot:String)->bool:
 	var before:=manifest(slot)
 	var co:=Water.new()
@@ -165,27 +149,103 @@ func cold_terminal(slot:String)->bool:
 	if not check(event.get("kind")=="water_complete","actual durable complete command"):return false
 	var retry:=co.dispatch(event)
 	if not check(retry.ok and retry.retry and manifest(slot)==before and co.view()==state,"exact same request idempotent on cold retry"):return false
-	if not incomplete_copy(slot,before.rows,co._route_seq) or not check(manifest(slot)==before,"original files untouched by refusal"):return false
 	var next:=co.dispatch({"kind":"enter","run_id":state.run_id,"from":"spillway","to":"breach"})
 	return check(next.ok and co.challenge_ticket().get("encounter")=="quarry_boss","normal next encounter is authentic boss")
 
+func refuse_unmarked(slot:String)->bool:
+	var before:=manifest(slot)
+	if not check(before.ok and Water._dedicated_slot(slot,false),"unmarked copy occupies canonical pilot path"):return false
+	var co:=Water.new()
+	var result:=co.open_water(slot,FixtureItems.copy_v1())
+	var fresh:=Water.new()
+	return check(result.get("error")=="campaign_journal_incomplete" \
+		and fresh.create_water(slot,FixtureItems.copy_v1()).get("error")=="water_scope_path" \
+		and manifest(slot)==before,"exact missing-tip refusal, not an outer-path rejection or repair")
+
+func cold_existing(title:String,dir:String,campaign:bool)->bool:
+	var node:=Main.instantiate()
+	root.add_child(node)
+	await process_frame
+	var chosen:Array=[]
+	for b in node._rows:
+		if b is Button and b.text==title:chosen.append(b)
+	if not check(chosen.size()==1 and not is_instance_valid(node.desk),"fresh Main offers exact profile selection"):
+		node.free()
+		return false
+	chosen[0].grab_focus()
+	key_to_room(KEY_ENTER,true)
+	key_to_room(KEY_ENTER,false)
+	await process_frame
+	await process_frame
+	var v:Dictionary=node.session.view()
+	var ok:=check(is_instance_valid(node.desk) and node.session._root==dir and node.server_ward_study==campaign \
+		and v.get("phase")=="finished" and v.get("outcome")=="boss_victory" and v.get("contract_wins",{}).get(v.get("run_id"))=="close_sluice",
+		"existing profile opens its genuine settled run through the unchanged Main")
+	node.free()
+	return ok
+
+func fences(slot:String,user:String)->bool:
+	var ordinary:=user.path_join("expedition_v2")
+	var archive:=user.path_join(Launcher.CAMPAIGN_HOME).path_join(Launcher.CAMPAIGN_ID)
+	var stock_before:=manifest(ordinary)
+	var archive_before:=manifest(archive)
+	var home:=slot.get_base_dir()
+	var user_dir:=DirAccess.open(user)
+	if not check(stock_before.ok and archive_before.ok and user_dir!=null and not DirAccess.dir_exists_absolute(home),"genuine stock and archived cuts; dedicated home not created"):return false
+	for path:String in [ordinary,archive]:
+		for sub:String in ["","ledger","battle_progress"]:
+			var backed:=path if sub.is_empty() else path.path_join(sub)
+			if not check(DirAccess.dir_exists_absolute(backed),"actual route/ledger/WAL parent exists"):return false
+			var nested:=backed.path_join(Water.SLOT)
+			var bad:=Water.new()
+			if not check(bad.create_water(nested,FixtureItems.copy_v1()).get("error")=="water_scope_path" \
+				and bad.open_water(nested,FixtureItems.copy_v1()).get("error")=="water_scope_path" \
+				and not DirAccess.dir_exists_absolute(nested),"nested pilot is refused before mkdir"):return false
+	if not check(user_dir.create_link(ordinary,home)==OK and user_dir.is_link(Water.DEDICATED_HOME),"real dedicated-home symlink to ordinary"):return false
+	var home_block:=Water.new()
+	if not check(home_block.create_water(slot,FixtureItems.copy_v1()).get("error")=="water_scope_path" \
+		and home_block.open_water(slot,FixtureItems.copy_v1()).get("error")=="water_scope_path" \
+		and DirAccess.remove_absolute(home)==OK,"reject both opens through aliased home"):return false
+	if not check(user_dir.make_dir(Water.DEDICATED_HOME)==OK,"fresh test-owned dedicated parent"):return false
+	var home_dir:=DirAccess.open(home)
+	if not check(home_dir!=null and home_dir.create_link(archive,slot)==OK and home_dir.is_link(Water.SLOT),"real pilot leaf symlink to /3"):return false
+	var leaf_block:=Water.new()
+	if not check(leaf_block.create_water(slot,FixtureItems.copy_v1()).get("error")=="water_scope_path" \
+		and leaf_block.open_water(slot,FixtureItems.copy_v1()).get("error")=="water_scope_path" \
+		and DirAccess.remove_absolute(slot)==OK,"reject both opens through aliased leaf"):return false
+	var retained:=FileAccess.open(home.path_join(".retained"),FileAccess.WRITE)
+	if not check(retained!=null and retained.store_buffer("not a water slot".to_utf8_buffer()),"unrelated hidden file in expected namespace"):return false
+	retained.close()
+	var hidden:=Water.new()
+	if not check(hidden.create_water(slot,FixtureItems.copy_v1()).get("error")=="water_scope_path" \
+		and FileAccess.get_file_as_string(home.path_join(".retained"))=="not a water slot" \
+		and not DirAccess.dir_exists_absolute(slot),"expected home with unrelated file never reused"):return false
+	if not check(DirAccess.remove_absolute(home.path_join(".retained"))==OK and DirAccess.remove_absolute(home)==OK \
+		and manifest(ordinary)==stock_before and manifest(archive)==archive_before,"exact legacy names and bytes with no created water subtree"):return false
+	if not await cold_existing("Обычный профиль",ordinary,false):return false
+	if not await cold_existing("Продолжить экспедицию",archive,true):return false
+	return check(manifest(ordinary)==stock_before and manifest(archive)==archive_before,"fresh stock and /3 reopen leave exact byte manifests unchanged")
+
 func _run()->void:
 	var a:=OS.get_cmdline_user_args()
-	if a.size()!=2 or a[0] not in ["record","settle","cold"]:quit(2);return
+	if a.size()!=2 or a[0] not in ["fence","record","settle","cold","refuse"]:quit(2);return
 	var fence:=a[1].simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
 	var user:=ProjectSettings.globalize_path("user://").simplify_path()
 	if not fence.is_absolute_path() or fence!=OS.get_environment("ARPG_WATER_PROOF_ROOT") \
 			or not fence.get_file().begins_with("arpg-water-journal.") or not DirAccess.dir_exists_absolute(fence) \
-			or not Water._safe_chain(fence) or data!=fence.path_join("data") or not user.begins_with(data+"/"):
+			or not Water._safe_chain(fence) or data!=fence.path_join("reject-data" if a[0]=="refuse" else "data") \
+			or not user.begins_with(data+"/"):
 		quit(2);return
 	root.content_scale_size=Vector2i.ZERO
 	root.size=Vector2i(960,640)
-	var slot:=fence.path_join(Water.SLOT)
+	var slot:=Water.profile_slot()
 	var ok:=false
 	match a[0]:
+		"fence":ok=await fences(slot,user)
 		"record":ok=await record_entry(slot)
 		"settle":ok=await settle_entry(slot)
 		"cold":ok=cold_terminal(slot)
+		"refuse":ok=refuse_unmarked(slot)
 	print("SPILLWAY CAMPAIGN JOURNAL %s checks=%d failures=%d" % [a[0],checks,failures])
 	quit(0 if ok and failures==0 else 1)

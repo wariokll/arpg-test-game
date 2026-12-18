@@ -172,10 +172,31 @@ GODOT_BIN="$godot" bash "$root/tests/ordinary_echo_result.sh" "$echo_root" "$evi
 
 
 water_root="$(mktemp -d "$run/arpg-water-journal.XXXXXXXX")"
-mkdir -p "$water_root"/{data,home,config,cache,tmp}
-for water_phase in record settle cold; do
+mkdir -p "$water_root"/{data,reject-data,home,config,cache,tmp}
+water_user="$water_root/data/godot/app_userdata/ARPG Test Game"
+mkdir -p "$water_user/quarry_campaign"
+stock_in="$evidence/profiles/route_boss_victory/boss_win"
+archive_in="$echo_root/campaign-proof.legacy/godot/app_userdata/ARPG Test Game/quarry_campaign/ward_study_campaign"
+for water_fixture in "$stock_in" "$archive_in"; do
+  [[ -f "$water_fixture/genesis" && -z $(find "$water_fixture" ! -type d ! -type f -print -quit) ]]
+done
+cp -a -- "$stock_in" "$water_user/expedition_v2"
+cp -a -- "$archive_in" "$water_user/quarry_campaign/ward_study_campaign"
+for water_phase in fence record settle cold refuse; do
+  water_data="$water_root/data"
+  if [[ "$water_phase" == cold ]]; then
+    # Preserve the actual water_complete cut, not the next boss enter.
+    reject_home="$water_root/reject-data/godot/app_userdata/ARPG Test Game/quarry_crossing"
+    mkdir -p "$reject_home"
+    cp -a -- "$water_user/quarry_crossing/water_crossing_v1" "$reject_home/water_crossing_v1"
+    last_tip="$(find "$reject_home/water_crossing_v1/route" -maxdepth 1 -type f -name '[0-9][0-9][0-9][0-9][0-9][0-9].tip' | LC_ALL=C sort | tail -n1)"
+    [[ -n "$last_tip" && -f "$last_tip" ]]
+    rm -- "$last_tip"
+  elif [[ "$water_phase" == refuse ]]; then
+    water_data="$water_root/reject-data"
+  fi
   ARPG_WATER_PROOF_ROOT="$water_root" HOME="$water_root/home" \
-    XDG_DATA_HOME="$water_root/data" XDG_CONFIG_HOME="$water_root/config" \
+    XDG_DATA_HOME="$water_data" XDG_CONFIG_HOME="$water_root/config" \
     XDG_CACHE_HOME="$water_root/cache" TMPDIR="$water_root/tmp" \
     timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
     --script "$root/tests/spillway_campaign_journal.gd" -- "$water_phase" "$water_root" \

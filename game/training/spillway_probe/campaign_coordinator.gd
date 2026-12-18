@@ -3,6 +3,7 @@ extends "res://ui/expedition_host/committed_campaign.gd"
 const WaterReplay := preload("res://training/spillway_probe/replay.gd")
 const WaterCore := preload("res://core/combat/fixture_combat.gd")
 const SLOT := "water_crossing_v1"
+const DEDICATED_HOME := "quarry_crossing"
 const FORMAT_WATER := "expedition_spillway_campaign/1"
 const WATER_RULE := "spillway_transit/1"
 const PHASE_WATER := "crossing"
@@ -68,6 +69,24 @@ static func _safe_chain(path: String) -> bool:
 		p=parent
 	return false
 
+static func profile_slot()->String:
+	var user := ProjectSettings.globalize_path("user://").simplify_path().trim_suffix("/")
+	return user.path_join(DEDICATED_HOME).path_join(SLOT)
+
+# A matching leaf name is not authority to write in another profile directory.
+# Check the fixed namespace before *any* creation, including the home itself.
+static func _dedicated_slot(path:String,creating:bool)->bool:
+	if path!=profile_slot():return false
+	var home:=path.get_base_dir()
+	if not _safe_chain(home):return false
+	var user:=Store._root(home.get_base_dir())
+	if user==null or user.is_link(DEDICATED_HOME) or user.file_exists(DEDICATED_HOME):return false
+	if not user.dir_exists(DEDICATED_HOME):return creating
+	var d:=Store._root(home)
+	if d==null or not d.get_files().is_empty():return false
+	if creating:return d.get_directories().is_empty()
+	return d.get_directories()==PackedStringArray([SLOT]) and _safe_chain(path)
+
 static func _genesis(raw:Dictionary, owner:String)->Dictionary:
 	return {"format":FORMAT,"adapter":A.ADAPTER,"profile_id":owner,"items":[],"catalog":A.digest(raw)}
 
@@ -84,7 +103,7 @@ static func _read_scope_bytes(path:String)->PackedByteArray:
 
 func _scope_live()->bool:
 	if _slot_path.is_empty() or _scope_bytes.is_empty() or _scope_sha.length()!=64 \
-			or _root!=_slot_path.path_join("route") or not _safe_chain(_root):return false
+			or _root!=_slot_path.path_join("route") or not _dedicated_slot(_slot_path,false) or not _safe_chain(_root):return false
 	var outer := Store._root(_slot_path)
 	return outer!=null and outer.get_files()==PackedStringArray([SCOPE_FILE]) \
 		and outer.get_directories()==PackedStringArray(["route"]) and _read_scope_bytes(_slot_path)==_scope_bytes
@@ -96,11 +115,16 @@ func open_committed(_dir:String,_raw_catalog:Dictionary,_id:String)->Dictionary:
 	return _bad("water_use_explicit_profile")
 
 func create_water(slot_path:String,raw:Dictionary)->Dictionary:
-	if not _slot_path.is_empty() or slot_path.get_file()!=SLOT or not _safe_chain(slot_path):return _bad("water_scope_path")
+	if not _slot_path.is_empty() or not _dedicated_slot(slot_path,true):return _bad("water_scope_path")
 	var pin := source_pin()
-	var parent := Store._root(slot_path.get_base_dir())
-	if parent==null or pin.is_empty() or not Catalog.prepare(raw).ok:return _bad("water_scope_creation")
-	if parent.file_exists(SLOT) or parent.dir_exists(SLOT) or parent.is_link(SLOT) or parent.make_dir(SLOT)!=OK:
+	if pin.is_empty() or not Catalog.prepare(raw).ok:return _bad("water_scope_creation")
+	var home := slot_path.get_base_dir()
+	var user := Store._root(home.get_base_dir())
+	if user==null or (not user.dir_exists(DEDICATED_HOME) and user.make_dir(DEDICATED_HOME)!=OK):
+		return _bad("water_scope_creation")
+	if not _dedicated_slot(slot_path,true):return _bad("water_scope_path")
+	var parent := Store._root(home)
+	if parent==null or parent.file_exists(SLOT) or parent.dir_exists(SLOT) or parent.is_link(SLOT) or parent.make_dir(SLOT)!=OK:
 		return _bad("water_slot_exists")
 	var nonce := Crypto.new().generate_random_bytes(16).hex_encode()
 	var outer := Store._root(slot_path)
@@ -116,7 +140,7 @@ func create_water(slot_path:String,raw:Dictionary)->Dictionary:
 	return _attach_water(slot_path,raw,pin,true)
 
 func open_water(slot_path:String,raw:Dictionary)->Dictionary:
-	if not _slot_path.is_empty() or slot_path.get_file()!=SLOT or not _safe_chain(slot_path.path_join("route")):
+	if not _slot_path.is_empty() or not _dedicated_slot(slot_path,false) or not _safe_chain(slot_path.path_join("route")):
 		return _bad("water_scope_path")
 	var pin := source_pin()
 	if pin.is_empty():return _bad("water_source_missing")
