@@ -176,6 +176,118 @@ func normal_route(room:Control)->bool:
 		and hits(room,"light")==[38] and room.lab_state().body.hp==12,
 		"ordinary A is still a real useful alternative from the same world rules") and replay_ok(room,"pad ordinary close hit")
 
+func new_room()->Control:
+	var room:Control=RoomScene.instantiate()
+	if not room.configure(SEAT,true):
+		room.free()
+		return null
+	root.add_child(room)
+	return room
+
+func axis_pair(x:JoyAxis,y:JoyAxis, vx:float,vy:float,device:=SEAT)->void:
+	axis(x,vx,device)
+	axis(y,vy,device)
+
+func last_motion(room:Control)->Vector2i:
+	var last:Dictionary=room.accepted_frames().back()
+	return Vector2i(last.move_x,last.move_y)
+
+func last_aim(room:Control)->Vector2i:
+	var last:Dictionary=room.accepted_frames().back()
+	return Vector2i(last.aim_x,last.aim_y)
+
+func radial_pairs(room:Control)->bool:
+	key_pair(KEY_ENTER)
+	axis_pair(JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y,0.8,0.6)
+	axis_pair(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y,0.8,0.6)
+	if not roll(room,1):return false
+	var ok:=ck(last_motion(room)==Vector2i(1,1) and last_aim(room)==Vector2i(1,1),"dual diagonal stick inputs reached the viewport")
+	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	room.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	ok=ck(not room.advance_tick(),"both focus losses freeze tick") and ok
+	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	ok=ck(not room.advance_tick(),"window focus cannot restore an app still blurred") and ok
+	# Keep Y actively deflected while only X reports zero.
+	axis(JOY_AXIS_LEFT_X,0.0)
+	axis(JOY_AXIS_RIGHT_X,0.0)
+	room.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	axis(JOY_AXIS_LEFT_X,0.8)
+	axis(JOY_AXIS_RIGHT_X,0.8)
+	if not roll(room,1):return false
+	ok=ck(last_motion(room)==Vector2i.ZERO and last_aim(room)==Vector2i.RIGHT,
+		"one zero axis does not release either still-deflected radial pair") and ok
+	axis_pair(JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y,0.0,0.0,3)
+	axis_pair(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y,0.0,0.0,3)
+	axis(JOY_AXIS_LEFT_X,0.8)
+	axis(JOY_AXIS_RIGHT_X,0.8)
+	if not roll(room,1):return false
+	ok=ck(last_motion(room)==Vector2i.ZERO and last_aim(room)==Vector2i.RIGHT,
+		"foreign neutral and repeated own samples cannot unlock") and ok
+	# (.2,.2) lies inside radial .3 but not the old per-axis .05 lock.
+	axis_pair(JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y,0.2,0.2)
+	axis(JOY_AXIS_LEFT_X,0.45)
+	if not roll(room,1):return false
+	ok=ck(last_motion(room)==Vector2i(1,1),"move resumes with both coordinates, including the unsent Y=.2") and ok
+	axis(JOY_AXIS_LEFT_X,0.2)
+	if not roll(room,1):return false
+	ok=ck(last_motion(room)==Vector2i.ZERO and last_aim(room)==Vector2i.RIGHT,
+		"neutral move does not unlock the separate aim pair") and ok
+	axis_pair(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y,0.2,0.2)
+	axis(JOY_AXIS_RIGHT_X,0.45)
+	if not roll(room,1):return false
+	ok=ck(last_motion(room)==Vector2i.ZERO and last_aim(room)==Vector2i(1,1),"aim resumes with the whole rebased radial pair") and ok
+	axis(JOY_AXIS_LEFT_X,0.45)
+	room.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	ok=ck(not room.advance_tick(),"APP blur alone freezes an input-bearing scene") and ok
+	# A full neutral observed while unfocused is remembered; a later single
+	# focused coordinate rebases the entire pair rather than replaying a stale axis.
+	axis(JOY_AXIS_LEFT_X,0.2)
+	axis(JOY_AXIS_RIGHT_X,0.2)
+	ok=ck(not room.advance_tick(),"neutral samples while blurred do not advance") and ok
+	room.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	axis(JOY_AXIS_LEFT_Y,-0.45)
+	axis(JOY_AXIS_RIGHT_Y,-0.45)
+	if not roll(room,1):return false
+	ok=ck(last_motion(room)==Vector2i(1,-1) and last_aim(room)==Vector2i(1,-1),"second blur and full neutral while away rebases both sticks cleanly") and ok
+	return replay_ok(room,"paired radial focus samples") and ok
+
+func boundary_route(room:Control)->bool:
+	key_pair(KEY_ENTER)
+	var at_center:Dictionary=room.visible_marks()
+	var ok:=ck(at_center.has("boundary_lines") and at_center.get("boundary_lines",[]).is_empty(),
+		"center viewport frame is not misdrawn as a physical board edge")
+	key(KEY_D,true)
+	if not roll(room,85):return false
+	key(KEY_D,false)
+	key(KEY_S,true)
+	if not roll(room,36):return false
+	key(KEY_S,false)
+	key(KEY_W,true)
+	if not roll(room,8):return false
+	key(KEY_RIGHT,true)
+	key(KEY_DOWN,true)
+	key_pair(KEY_E)
+	if not roll(room,1):return false
+	var m:Dictionary=room.visible_marks()
+	var s:Dictionary=room.lab_state()
+	var edge:float=m.hero.x+(C.LIMIT-int(s.body.x))*0.28
+	var lines:Array=m.get("boundary_lines",[])
+	ok=ck(s.body.tick==130 and Vector2i(s.body.x,s.body.y)==Vector2i(2040,648)
+		and m.shot_world==Vector2i(2040,648) and is_equal_approx(edge-m.hero.x,2.24),
+		"legal viewport tape reaches the independent t130 near-wall launch") and ok
+	ok=ck(lines.size()==1 and is_equal_approx(lines[0][0].x,edge) and is_equal_approx(lines[0][1].x,edge),
+		"actual right boundary is drawn at the projection of C.LIMIT, not the viewport frame") and ok
+	ok=ck(is_equal_approx(m.aim_to.x,edge) and is_equal_approx(m.aim_to.y-m.hero.y,edge-m.hero.x),
+		"diagonal aim stops at the actual wall, with no phantom off-arena direction marker") and ok
+	await process_frame
+	if not roll(room,1):return false
+	key(KEY_W,false)
+	key(KEY_RIGHT,false)
+	key(KEY_DOWN,false)
+	ok=ck(hits(room,"pathfinder_shot")==[131] and not room.visible_marks().has("shot"),
+		"boundary presentation preserves the accepted pre-edge shot contact") and ok
+	return replay_ok(room,"edge display through real input") and ok
+
 func _test()->void:
 	var user:=ProjectSettings.globalize_path("user://").simplify_path().trim_suffix("/")
 	var fence:=OS.get_environment("ARPG_PATHFINDER_ROOM_ROOT").simplify_path()
@@ -204,8 +316,23 @@ func _test()->void:
 		joy_pair(JOY_BUTTON_BACK)
 		good=ck(closes[0]==1 and not room.advance_tick() and room.accepted_frames()==frames_before,
 			"only matched exit closes once, with no extra accepted input")
-	ck(tree(user)==before and not before.has("unsafe"),"no file in fresh app-data created or changed by movement, reset or exit")
 	room.free()
+	var radial:=new_room()
+	if not ck(radial!=null,"mount the separate radial regression viewport"):
+		quit(1)
+		return
+	await process_frame
+	var focus_ok:=radial_pairs(radial)
+	radial.free()
+	var boundary:=new_room()
+	if not ck(boundary!=null,"mount the separate edge regression viewport"):
+		quit(1)
+		return
+	await process_frame
+	var edge_ok:=await boundary_route(boundary)
+	boundary.free()
+	ck(tree(user)==before and not before.has("unsafe"),"no file in fresh app-data created or changed by movement, reset or exit")
+	good=good and focus_ok and edge_ok
 	if good and bad==0:
 		print("PATHFINDER ROOM VIEWPORT checks=%d failures=0 keyboard_shot=26 pad_shot=26 pad_light=38 replay=true no_files=true"%checks)
 	else:
