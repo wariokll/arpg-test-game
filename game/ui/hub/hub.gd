@@ -209,12 +209,13 @@ func refresh(prefer := "") -> void:
 					var q:=_action("quiet_excavation_practice","Полигон · Тихая выемка · без наград",func(): practice_requested.emit("quiet_excavation_practice"))
 					q.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE
 					q.tooltip_text="Тренировка без наград. Сохранение не меняется."
-					var spill:=_action("spillway_practice","Полигон · Сброс · без наград",func(): practice_requested.emit("spillway_practice"))
-					spill.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE
-					spill.tooltip_text=q.tooltip_text
 				if is_instance_valid(visual_effects):
 					var effects:=_action("visual_effects",visual_effects.caption(),_toggle_visual_effects)
 					effects.tooltip_text=visual_effects.hint()
+				if practice_lessons_available:
+					var spill:=_action("spillway_practice","Полигон · Сброс · без наград",func(): practice_requested.emit("spillway_practice"))
+					spill.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE
+					spill.tooltip_text="Тренировка без наград. Сохранение не меняется."
 			"gear":
 				_gear_view(s.owned)
 			"choose":
