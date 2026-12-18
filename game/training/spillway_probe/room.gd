@@ -22,6 +22,7 @@ var device:=0
 var armed:=false
 var blocked_dash:Dictionary={}
 var last_events:Array=[]
+var _accepted_frames:Array=[]
 func _ready()->void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
@@ -92,10 +93,13 @@ func step()->bool:
 	var f:=input.frame(state.body,Vector2(state.body.x,state.body.y)+Vector2.RIGHT)
 	var r:=S.advance(state,f)
 	if not r.ok:return false
+	_accepted_frames.append(f.duplicate(true))
 	state=r.state
 	last_events=r.events
 	queue_redraw()
 	return true
+func accepted_frames()->Array:
+	return _accepted_frames.duplicate(true)
 func paint_state()->Dictionary:
 	return {} if state.is_empty() else S.projection(state)
 func word(at:Vector2,text:String,font_size:int=17,tone:Color=INK)->void:

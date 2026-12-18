@@ -1,6 +1,8 @@
 extends SceneTree
 const Room=preload("./room.gd")
 const S=preload("./spillway.gd")
+const Replay=preload("./replay.gd")
+const C=preload("res://core/combat/fixture_combat.gd")
 var checks:=0
 var bad:=0
 func _initialize()->void:call_deferred("run")
@@ -26,6 +28,42 @@ func room(origin:String,manual:=true)->Control:
 	a.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	a.setup(origin,0,manual)
 	return a
+func record_trace(a:Control)->Dictionary:
+	var view:Dictionary=a.paint_state()
+	if view.result=="running":view.result="incomplete"
+	return {"view":view,"events":a.last_events.duplicate(true)}
+func replay_tests(keyboard_frames:Array,pad_frames:Array,keyboard_trace:Array,pad_trace:Array)->void:
+	var ka:=Replay.replay("counter",keyboard_frames)
+	var pb:=Replay.replay("trapper",pad_frames)
+	ck(ka.ok and ka.result=="crossed" and ka.tick==39 and ka.trace==keyboard_trace,"keyboard viewport trace replays exactly")
+	ck(pb.ok and pb.result=="crossed" and pb.tick==56 and pb.trace==pad_trace,"pad viewport trace replays exactly")
+	ck(Replay.replay("counter",keyboard_frames.slice(0,38)).result=="incomplete","prefix is not a crossing")
+	var extra:=keyboard_frames.duplicate(true)
+	var last:Dictionary=extra.back().duplicate()
+	last.tick=40
+	extra.append(last)
+	ck(Replay.replay("counter",extra)=={"ok":false,"error":"post_terminal","tick":40,"trace":[]},"no output after suffix following terminal")
+	var foreign:=pad_frames.duplicate(true)
+	foreign[0].action_bits=C.PLACE
+	ck(Replay.replay("trapper",foreign).error=="only_transit_controls","foreign battle opcode")
+	foreign=pad_frames.duplicate(true)
+	foreign[0]["schema"]=2
+	ck(Replay.replay("trapper",foreign).error=="frame_shape","foreign shape")
+	var typed:=pad_frames.duplicate(true)
+	typed[0].tick=1.0
+	ck(Replay.replay("trapper",typed).error=="frame_field","float tick not canonical")
+	typed=pad_frames.duplicate(true)
+	typed[0].aim_x=0
+	typed[0].aim_y=0
+	ck(Replay.replay("trapper",typed).error=="physical_aim","physical frame has aim")
+	ck(Replay.replay("foreign",keyboard_frames).error=="origin","unknown role")
+	var bad_root:=Replay.replay("trapper",{})
+	ck(not bad_root.ok and bad_root.trace.is_empty(),"foreign frame container")
+	var death:Array=[]
+	for t:int in range(1,62):
+		death.append({"tick":t,"actor_id":C.PLAYER,"move_x":int(t<=25),"move_y":0,"aim_x":1,"aim_y":0,"action_bits":0})
+	var outcome:=Replay.replay("trapper",death)
+	ck(outcome.ok and outcome.result=="death" and outcome.tick==61 and outcome.view.hp==0,"recorded defeat is not a crossing")
 func run()->void:
 	root.size=Vector2i(800,600)
 	root.content_scale_size=Vector2i.ZERO
@@ -42,10 +80,12 @@ func run()->void:
 	key(KEY_ENTER,false)
 	key(KEY_D,true)
 	var wh:=0
+	var ktrace:Array=[]
 	for t:int in range(1,40):
 		if t==24:key(KEY_SPACE,true)
 		if t==25:key(KEY_SPACE,false)
 		ck(a.step(),"keyboard advances frame")
+		ktrace.append(record_trace(a))
 		for e:Dictionary in a.last_events:
 			if e.kind=="water_evaded":wh+=1
 		var p:Dictionary=a.paint_state()
@@ -55,6 +95,10 @@ func run()->void:
 		if t==29:ck(p.water.phase=="calm","calm edge")
 	key(KEY_D,false)
 	ck(wh==1 and a.paint_state().result=="crossed" and a.paint_state().hp==12 and not a.step(),"keyboard timed dash reached exit, terminal frozen")
+	var kframes: Array=a.accepted_frames()
+	var detached:Array=a.accepted_frames()
+	detached[0].tick=9
+	ck(a.accepted_frames()[0].tick==1,"showing tape does not expose a writable alias")
 	a.free()
 	var b:=room("trapper")
 	await process_frame
@@ -62,6 +106,7 @@ func run()->void:
 	ck(not b.step(),"wrong pad cannot start")
 	pad(JOY_BUTTON_A,true);pad(JOY_BUTTON_A,false)
 	pad(JOY_BUTTON_DPAD_DOWN,true)
+	var ptrace:Array=[]
 	for t:int in range(1,57):
 		if t==6:
 			pad(JOY_BUTTON_DPAD_DOWN,false)
@@ -70,8 +115,10 @@ func run()->void:
 			pad(JOY_BUTTON_DPAD_RIGHT,false)
 			pad(JOY_BUTTON_DPAD_UP,true)
 		ck(b.step(),"pad advances frame")
+		ptrace.append(record_trace(b))
 		if t==25:ck(b.paint_state().y==120 and b.paint_state().hp==12,"shore is physically out of the strip")
 	ck(b.paint_state().result=="crossed" and b.paint_state().tick==56 and b.paint_state().hp==12,"pad route reaches same exit without dash")
+	replay_tests(kframes,b.accepted_frames(),ktrace,ptrace)
 	b.free()
 	var c:=room("counter")
 	await process_frame
