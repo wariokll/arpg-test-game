@@ -106,6 +106,58 @@ func word(at:Vector2,text:String,font_size:int=17,tone:Color=INK)->void:
 	draw_string(ThemeDB.fallback_font,at,text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,tone)
 func world(x:int,y:int)->Vector2:
 	return (CENTER+Vector2(x,y)*PX).round()
+func _water_rect(a:Dictionary)->Rect2:
+	var z:Dictionary=a.water.zone
+	var p:=world(z.x-z.half_x,z.y-z.half_y)
+	return Rect2(p,world(z.x+z.half_x,z.y+z.half_y)-p)
+
+static func _phase_rim(r:Rect2,kind:String)->Array[Rect2]:
+	var parts:Array[Rect2]=[]
+	var p:=r.position
+	var w:=int(r.size.x)
+	var h:=int(r.size.y)
+	if kind=="warning":
+		for x:int in range(0,w,14):
+			var n:=mini(8,w-x)
+			parts.append(Rect2(p.x+x,p.y,n,2))
+			parts.append(Rect2(p.x+x,r.end.y-2,n,2))
+		for y:int in range(2,h-2,14):
+			var n:=mini(8,h-2-y)
+			parts.append(Rect2(p.x,p.y+y,2,n))
+			parts.append(Rect2(r.end.x-2,p.y+y,2,n))
+	elif kind=="active":
+		parts.append(Rect2(p.x,p.y,w,3))
+		parts.append(Rect2(p.x,r.end.y-3,w,3))
+		parts.append(Rect2(p.x,p.y+3,3,h-6))
+		parts.append(Rect2(r.end.x-3,p.y+3,3,h-6))
+	return parts
+
+func _masonry(br:Rect2,mouth:Rect2)->void:
+	var stone:=Color("#445668")
+	draw_rect(mouth,Color("#2d4050"))
+	for y:float in [br.position.y-7,br.end.y+2]:
+		draw_rect(Rect2(br.position.x,y,br.size.x,5),Color("#182532"))
+		for x:int in range(int(br.position.x)+4,int(br.end.x)-16,24):
+			draw_rect(Rect2(x,y,15,3),stone)
+			draw_rect(Rect2(x+2,y+3,11,2),stone)
+	draw_rect(Rect2(br.position.x,br.position.y,2,br.size.y),stone)
+	draw_rect(Rect2(br.end.x-2,br.position.y,2,mouth.position.y-br.position.y),stone)
+	draw_rect(Rect2(br.end.x-2,mouth.end.y,2,br.end.y-mouth.end.y),stone)
+	for y:float in [mouth.position.y-5,mouth.end.y]:
+		draw_rect(Rect2(br.end.x-4,y,13,5),stone)
+		draw_rect(Rect2(br.end.x-3,y+1,8,2),EDGE)
+
+func _spill_bed(r:Rect2,kind:String)->void:
+	draw_rect(r,WATER)
+	for x:int in range(int(r.position.x)+6,int(r.end.x)-14,20):
+		draw_rect(Rect2(x,r.position.y+4,11,3),Color("#203947"))
+		draw_rect(Rect2(x+3,r.end.y-7,11,3),Color("#203947"))
+	if kind=="active":
+		for y:int in range(int(r.position.y)+13,int(r.end.y)-10,17):
+			for x:int in range(int(r.position.x)+9,int(r.end.x)-14,27):
+				draw_rect(Rect2(x,y,7,2),Color("#aac1be"))
+				draw_rect(Rect2(x+4,y+2,8,2),Color("#748f9a"))
+
 func _draw()->void:
 	var fit:=minf(size.x/800.0,size.y/600.0)
 	var a:=paint_state()
@@ -116,28 +168,17 @@ func _draw()->void:
 	word(Vector2(24,78),"Выйдите через восточную арку. Поток можно переждать или обойти.",18)
 	var br:=Rect2(world(-S.HALF_X,-S.HALF_Y),world(S.HALF_X,S.HALF_Y)-world(-S.HALF_X,-S.HALF_Y))
 	draw_rect(br,FLOOR)
-	draw_rect(br,EDGE,false,2)
-	var z:Dictionary=a.water.zone
-	var r:=Rect2(world(-z.half_x,-z.half_y),world(z.half_x,z.half_y)-world(-z.half_x,-z.half_y))
-	draw_rect(r,WATER)
+	var r:=_water_rect(a)
+	var mouth:=Rect2(world(a.exit_min_x,-a.exit_half_y),world(S.HALF_X,a.exit_half_y)-world(a.exit_min_x,-a.exit_half_y))
+	_masonry(br,mouth)
+	var kind:String=a.water.phase
+	_spill_bed(r,kind)
 	for y:int in [126,-126]:
 		var y_px:=world(0,y).y
-		draw_line(Vector2(br.position.x+20,y_px),Vector2(br.end.x-20,y_px),TRACK,4,false)
-	match a.water.phase:
-		"warning":
-			draw_rect(r,WARN,false,3)
-			for x:int in range(int(r.position.x)+4,int(r.end.x)-8,14):
-				draw_rect(Rect2(x,r.position.y+7,7,3),INK)
-				draw_rect(Rect2(x,r.end.y-10,7,3),INK)
-		"active":
-			draw_rect(r,HURT,false,4)
-			for y:int in range(int(r.position.y)+8,int(r.end.y)-8,14):
-				draw_line(Vector2(r.position.x+6,y),Vector2(r.end.x-6,y),INK,2,false)
-		_:
-			draw_rect(r,TRACK,false,2)
-	var exit:=Rect2(world(a.exit_min_x,-a.exit_half_y),world(S.HALF_X,a.exit_half_y)-world(a.exit_min_x,-a.exit_half_y))
-	draw_rect(exit,EDGE,false,3)
+		for px:int in range(int(br.position.x)+20,int(br.end.x)-26,24):
+			draw_rect(Rect2(px,y_px,13,3),TRACK)
 	draw_circle(world(a.x,a.y),8,INK)
+	for part:Rect2 in _phase_rim(r,kind):draw_rect(part,WARN if kind=="warning" else HURT)
 	var phase:String={"warning":"Уровень воды растёт","active":"Поток!","calm":"Пауза между волнами"}.get(a.water.phase,"")
 	word(Vector2(24,420),"Здоровье: %s    Рывок: %s    %s"%[a.hp,"готов" if a.tick+1>=a.dash_ready else "восстанавливается",phase])
 	var status: String={"crossed":"Арка достигнута","death":"Поток сбил вас с ног","timeout":"Переход не завершён"}.get(a.result,"")

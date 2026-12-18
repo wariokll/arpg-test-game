@@ -90,6 +90,16 @@ func run()->void:
 			if e.kind=="water_evaded":wh+=1
 		var p:Dictionary=a.paint_state()
 		ck(p.tick==t and p.water==S.water(t),"display uses exact hazard projection")
+		if t in [24,25,28,29]:
+			var r:Rect2=a._water_rect(p)
+			var parts:=Room._phase_rim(r,p.water.phase)
+			var inside:=true
+			var pixels:=0.0
+			for cell:Rect2 in parts:
+				inside=inside and r.encloses(cell)
+				pixels+=cell.get_area()
+			var want:int={24:864,25:2208,28:2208,29:0}[t]
+			ck(r==Rect2(263,245,274,100) and inside and pixels==float(want),"exact inset warning/damage drawing at t=%d"%t)
 		if t==24:ck(p.water.phase=="warning","warning is visible before contact")
 		if t==25 or t==28:ck(p.water.phase=="active","active edge")
 		if t==29:ck(p.water.phase=="calm","calm edge")
