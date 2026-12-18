@@ -40,6 +40,12 @@ copy_case neutral economy_open_1/boss_win
 run_echo neutral
 copy_case death route_boss_victory/boss_death
 run_echo death
+copy_case gate-lift route_dead/gate_lift
+run_echo gate-lift
+copy_case empty-lift route_dead/empty_lift
+run_echo empty-lift
+copy_case gate-death route_dead/boss_death
+run_echo gate-death
 data="$fence/campaign-proof.legacy"
 mkdir -m 700 -- "$data"
 for phase in source live; do
