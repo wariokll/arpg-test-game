@@ -218,7 +218,7 @@ ui_user="$water_ui/data/godot/app_userdata/ARPG Test Game"
 mkdir -p "$ui_user/quarry_campaign"
 cp -a -- "$stock_in" "$ui_user/expedition_v2"
 cp -a -- "$archive_in" "$ui_user/quarry_campaign/ward_study_campaign"
-for mode in create resume probe race; do
+for mode in create resume probe race arena arena_cold; do
   ui_data="$water_ui/data"
   if [[ "$mode" == resume ]]; then
     # Freeze A/B's real crossing entrance before the ordinary success lane advances.

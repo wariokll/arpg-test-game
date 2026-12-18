@@ -3,6 +3,7 @@ const CandidateScene:=preload("res://training/spillway_probe/campaign_main.tscn"
 const Candidate:=preload("res://training/spillway_probe/campaign_launcher.gd")
 const Hub:=preload("res://ui/hub/hub.gd")
 const ECHO_SEAT:=6
+const BossProgress:=preload("res://core/expedition/battle_progress.gd")
 
 class FixedHub extends Hub:
 	func _launch_entropy()->PackedByteArray:
@@ -289,9 +290,148 @@ func race_replay(slot:String)->bool:
 		and host.desk._notice.is_empty() and not host.desk._alert.visible and manifest(slot)==advanced,
 		"A stale exact retry adopts true boss view quietly, with Fight focus and no disk mutation")
 
+
+func open_boss_menu(slot:String)->bool:
+	var before:=manifest(slot)
+	await boot()
+	var option:=row(Candidate.WATER_ROW)
+	if not check(before.ok and option!=null and option.text.begins_with("Продолжить"),"real pilot Continue in a fresh process"):return false
+	option.grab_focus()
+	press_key(KEY_ENTER)
+	await wait_ui()
+	if not check(host.session is Water,"pilot mounted the isolated coordinator"):return false
+	var co:Water=host.session
+	var v:=co.view()
+	var t:=co.challenge_ticket()
+	var fight:Button=host.desk._buttons.get("fight")
+	var title:="Продолжить бой" if v.get("battle_resumable",false) else "Перейти на арену"
+	return check(v.ok and is_instance_valid(fight) and fight.text==title and v.phase=="battle" and v.node=="breach" and t.get("encounter")=="quarry_boss" \
+		and v.crossing_receipt.ticks==39 and focus_is("fight") and not is_instance_valid(host.active_duel) \
+		and manifest(slot)==before,"verified crossed route offers Fight without opening an arena or writing")
+
+func mount_real_boss()->Control:
+	joy(JOY_BUTTON_A,true,ECHO_SEAT)
+	joy(JOY_BUTTON_A,false,0)
+	if not check(not is_instance_valid(host.active_duel) and focus_is("fight"),"only matching A release can open actual Fight"):return null
+	joy(JOY_BUTTON_A,false,ECHO_SEAT)
+	var duel:Control=host.active_duel
+	if not check(is_instance_valid(duel) and duel.is_inside_tree() and is_instance_valid(duel.arena) \
+		and duel._encounter=="quarry_boss" and duel._challenge==host.session.challenge_ticket() \
+		and not host.desk.visible and host.last_submission.is_empty(),"actual Fight mounts the genuine quest Duel"):return null
+	# Keep physical input, reducer and append callbacks live; only own the test clock.
+	duel.set_physics_process(false)
+	await wait_ui()
+	return duel
+
+func boss_vectors()->Array:
+	var frames:=[]
+	for i:int in range(4):
+		var move:Vector2i=[Vector2i.RIGHT,Vector2i.ZERO,Vector2i.UP,Vector2i.ZERO][i]
+		var aim:=move if move!=Vector2i.ZERO else Vector2i.RIGHT
+		frames.append({"tick":i+1,"actor_id":C.PLAYER,"move_x":move.x,"move_y":move.y,"aim_x":aim.x,"aim_y":aim.y,"action_bits":C.LIGHT if i==1 else 0})
+	return frames
+
+func early_boss_state(t:Dictionary,frames:Array)->Dictionary:
+	# The pilot is T0, naked Counter (only a banked, unequipped Beacon drop).
+	if t.size()!=5 or t.get("origin")!="counter" or t.get("encounter")!="quarry_boss":return {}
+	var s:=C.initial_state("counter","quarry_boss")
+	for frame:Dictionary in frames:
+		var step:=C.step(s,frame)
+		if not step.ok:return {}
+		s=step.state
+	return s
+
+func verify_boss_rows(slot:String,t:Dictionary,frames:Array,expected:Dictionary)->bool:
+	var route:=slot.path_join("route")
+	var d:=DirAccess.open(route)
+	if d==null:return false
+	var persisted:=BossProgress.read(d,t)
+	if not check(not expected.is_empty() and persisted.get("ok",false) \
+			and host.session._typed_equal(persisted.frames,frames) and persisted.state==expected \
+			and persisted.state.outcome=="running","actual challenge WAL independently reconstructs the exact still-running boss snapshot"):return false
+	var bytes:=FileAccess.get_file_as_bytes(route.path_join("battle_progress").path_join(t.challenge+".frames"))
+	if not check(bytes.size()==46*frames.size(),"no short, extra or duplicated boss WAL row"):return false
+	var seed_hash:=HashingContext.new()
+	seed_hash.start(HashingContext.HASH_SHA256)
+	seed_hash.update(("battle_progress_v1:"+t.challenge).to_ascii_buffer())
+	var previous:=seed_hash.finish()
+	for i:int in range(frames.size()):
+		var offset:=i*46
+		for j:int in range(C.FRAME_KEYS.size()):
+			if bytes.decode_s16(offset+j*2)!=frames[i][C.FRAME_KEYS[j]]:
+				return check(false,"canonical 14-byte frame at tick %d"%(i+1))
+		var roll:=HashingContext.new()
+		roll.start(HashingContext.HASH_SHA256)
+		roll.update(previous+bytes.slice(offset,offset+14))
+		previous=roll.finish()
+		if previous!=bytes.slice(offset+14,offset+46):
+			return check(false,"correct detached challenge chain at tick %d"%(i+1))
+	return check(persisted.chain==previous,"all four physical frames and rolling challenge hashes tied to raw bytes")
+
+func arena_phase(slot:String,cold:bool)->bool:
+	var user:=ProjectSettings.globalize_path("user://").simplify_path()
+	var ordinary:=user.path_join("expedition_v2")
+	var archive:=user.path_join(Launcher.CAMPAIGN_HOME).path_join(Launcher.CAMPAIGN_ID)
+	var old_stock:=manifest(ordinary)
+	var old_archive:=manifest(archive)
+	if not check(old_stock.ok and old_archive.ok,"genuine ordinary and /3 regression profiles present"):return false
+	if not await open_boss_menu(slot):return false
+	var co:Water=host.session
+	var before:=manifest(slot)
+	var old:=co.view()
+	var seq:int=co._route_seq
+	var t:=co.challenge_ticket()
+	var frames:=boss_vectors()
+	var initial:=early_boss_state(t,[])
+	var expected:=early_boss_state(t,frames)
+	var enter:=disk_event(slot,seq-(1 if cold else 0))
+	var completion:=disk_event(slot,seq-(2 if cold else 1))
+	if not check(before.ok and not initial.is_empty() and not expected.is_empty() and old.battle_resumable==cold \
+			and enter=={"kind":"enter","from":"spillway","to":"breach","run_id":t.run_id} \
+			and completion.get("kind")=="water_complete" and completion.frames.size()==39 \
+			and old.crossing_receipt.challenge==completion.ticket.challenge and old.crossing_receipt.challenge!=t.challenge,
+			"distinct authentic crossing and boss entry precede the requested live fight"):return false
+	var duel:=await mount_real_boss()
+	if duel==null:return false
+	var snapshot:Dictionary=duel.snapshot.duplicate(true)
+	if cold:
+		if not check(snapshot==expected and snapshot.tick==4 and duel._frames==frames and manifest(slot)==before \
+				and co._route_seq==seq,"fresh actual Fight restores exact tick four without a new route event or frame"):return false
+	else:
+		if not check(snapshot==initial and snapshot.tick==0 and duel._frames.is_empty() and snapshot.enemy_hp==30 \
+				and co.view().battle_resumable and co._route_seq==seq+1,"live arena starts at genuine Heart t0 with one battle_open"):return false
+		key_to_room(KEY_D,true)
+		var sampled:int=duel.advance_seconds(1.0/C.HZ)
+		key_to_room(KEY_D,false)
+		joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+		sampled+=duel.advance_seconds(1.0/C.HZ)
+		key_to_room(KEY_W,true)
+		sampled+=duel.advance_seconds(1.0/C.HZ)
+		key_to_room(KEY_W,false)
+		sampled+=duel.advance_seconds(1.0/C.HZ)
+		if not check(sampled==4 and duel.last_frame==frames.back() and co._typed_equal(duel._frames,frames) \
+				and duel.snapshot==expected and duel.snapshot.x==initial.x+24 and duel.snapshot.y==initial.y-24 \
+				and duel.snapshot.tick==4 and host.last_submission.is_empty(),"actual viewport axes, release and Light reach four acknowledged ticks without settlement"):return false
+		var after:=manifest(slot)
+		if not check(after.ok,"isolated arena journal manifest readable"):return false
+		var additions:Array=after.rows.keys().filter(func(rel):return not before.rows.has(rel))
+		var wanted:Array=["route/%06d.event"%(seq+1),"route/%06d.tip"%(seq+1),"route/battle_progress/"+t.challenge+".frames"]
+		if not check(after.ok and additions.size()==wanted.size() and wanted.all(func(rel):return additions.has(rel)) \
+				and before.rows.keys().all(func(rel):return after.rows.get(rel)==before.rows[rel]) \
+				and co._route_seq==seq+1,"only the correlated open event/tip and new boss WAL become durable"):return false
+	var opened:=disk_event(slot,co._route_seq)
+	if not check(opened=={"kind":"battle_open","run_id":t.run_id,"node":"breach","challenge":t.challenge}, \
+			"one actual battle_open belongs to exactly this challenge"):return false
+	if not verify_boss_rows(slot,t,frames,expected):return false
+	var now:=co.view()
+	return check(now.phase=="battle" and now.node=="breach" and now.crossing_receipt==old.crossing_receipt \
+		and now.owned==old.owned and now.pending==old.pending and now.wear==old.wear and now.loadout==old.loadout \
+		and now.contract_wins==old.contract_wins and manifest(ordinary)==old_stock and manifest(archive)==old_archive,
+		"first fight frames or cold replay leave crossing, both legacy profiles and economy unchanged")
+
 func _run()->void:
 	var a:=OS.get_cmdline_user_args()
-	if a.size()!=2 or a[0] not in ["create","resume","probe","race"]:quit(2);return
+	if a.size()!=2 or a[0] not in ["create","resume","probe","race","arena","arena_cold"]:quit(2);return
 	var f:=a[1].simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
 	var user:=ProjectSettings.globalize_path("user://").simplify_path()
@@ -307,5 +447,7 @@ func _run()->void:
 		"resume":ok=await continue_and_cross(slot)
 		"probe":ok=await probe_cold(slot)
 		"race":ok=await race_replay(slot)
+		"arena":ok=await arena_phase(slot,false)
+		"arena_cold":ok=await arena_phase(slot,true)
 	print("SPILLWAY CAMPAIGN UI %s checks=%d failures=%d" % [a[0],checks,failures])
 	quit(0 if ok and failures==0 else 1)
