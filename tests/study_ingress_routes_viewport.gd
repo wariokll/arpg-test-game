@@ -210,7 +210,7 @@ func _beacon_and_reset()->bool:
 			and not host.desk._buttons.has("room_lift") and not host.desk._buttons.has("room_breach")
 			and host.desk.find_child("IngressComplete",true,false)!=null,
 			"one in-memory claim, no remaining route in this exercise"):return false
-	var repeat:=host.session.dispatch({"kind":"secure","run_id":sealed.run_id,"node":"beacon","choice":actual[0]})
+	var repeat:Dictionary=host.session.dispatch({"kind":"secure","run_id":sealed.run_id,"node":"beacon","choice":actual[0]})
 	if not check(not repeat.ok and host.session.view()==sealed,"duplicate reward access does not mutate exercise"):return false
 	if not pick("ingress_again"):return false
 	var clean:Dictionary=host.session.view()
