@@ -10,7 +10,7 @@ func focused()->String:
 
 func _run()->void:
 	var args:=OS.get_cmdline_user_args()
-	if args.size()!=2 or OS.get_name()!="Linux" or args[0] not in ["echo","echo-cold","neutral","death","legacy"]:quit(2);return
+	if args.size()!=2 or OS.get_name()!="Linux" or args[0] not in ["echo","echo-cold","neutral","death","legacy","gate-lift","empty-lift","gate-death"]:quit(2);return
 	var mode:=args[0]
 	var fence:=args[1].simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
@@ -37,8 +37,26 @@ func _run()->void:
 	var desk:Control=host.desk
 	if not require(is_instance_valid(desk) and host.server_ward_study==legacy and host.session._root==journal,"real launcher opens intended profile"):return
 	var s:Dictionary=host.session.view()
-	if not require(s.get("phase")=="finished" and s.get("node")=="breach" and (s.get("outcome")!="boss_victory" if mode=="death" else s.get("outcome")=="boss_victory") \
+	var lift:=mode in ["gate-lift","empty-lift"]
+	var dead:=mode in ["death","gate-death"]
+	var lanes:={"gate-lift":"С Ворот в хранилище: Путевой посох.","gate-death":"Потеряно незакреплённых трофеев: 1.\nИзнос: Жетон путника · 90b745 — Дальность 2 → 1.","echo":"В хранилище: с Ворот — Жетон путника; из Разлома — Печать эха.","echo-cold":"В хранилище: с Ворот — Жетон путника; из Разлома — Печать эха."}
+	if not require(s.get("phase")=="finished" and s.get("node")==("lift" if lift else "breach") and s.get("outcome")==("evacuated" if lift else "dead" if dead else "boss_victory") \
 		and s.get("ticket")=={} and scan(user,[768])==before and focused()=="camp","cold result unchanged and camp remains default"):return
+	var stake:=desk.find_child("GateSettlementReceipt",true,false) as Label
+	if mode in lanes:
+		if not require(stake!=null and stake.text==lanes[mode] and desk._scroll.get_global_rect().encloses(stake.get_global_rect()),"exact confirmed settlement at 800x600"):return
+		var foreign:=s.duplicate(true)
+		foreign.receipts[-1].run_id="foreign"
+		var stale:=s.duplicate(true)
+		stale.receipts[-1].profile_rev-=1
+		var wrong:=s.duplicate(true)
+		wrong.receipts[-1].outcome.secured_now.append("fake")
+		desk.set_meta("ordinary_echo_result",false)
+		var legacy_guard:bool=desk._gate_settlement_text(s).is_empty()
+		desk.set_meta("ordinary_echo_result",true)
+		if not require(legacy_guard and desk._gate_settlement_text(foreign).is_empty() and desk._gate_settlement_text(stale).is_empty() and desk._gate_settlement_text(wrong).is_empty(),"mixed revisions and non-ordinary scope refused"):return
+	elif mode in ["legacy","empty-lift"]:
+		if not require(stake==null,"no new settlement cue in empty Lift or archived campaign"):return
 	if mode in ["echo","echo-cold","neutral"]:
 		var id:=NEUTRAL if mode=="neutral" else ECHO
 		if not require(s.seed==59 and s.owned.has(id) and s.receipts.size()==2 and s.receipts[0].outcome.pending==id \

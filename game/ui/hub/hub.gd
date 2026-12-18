@@ -262,6 +262,8 @@ func refresh(prefer := "") -> void:
 				var result: String = "Сердце шлюза повержено, контракт закрыт." if not heart_trophy.is_empty() else descriptions.get(s.outcome,"Поход завершён.")
 				_label(_list,result,21,INK)
 				_label(_list,"В хранилище: %d   ·   Место: %s" % [s.owned.size(),ROOM.get(s.node,s.node)],17,QUIET)
+				var stake:=_gate_settlement_text(s)
+				if not stake.is_empty():_label(_list,stake,15,QUIET).name="GateSettlementReceipt"
 				_action("camp","Вернуться в лагерь",_plan_again,true)
 				var echo_id := _ordinary_echo_id(s)
 				if not echo_id.is_empty():
@@ -418,6 +420,82 @@ func _show_pending_trophies(names: PackedStringArray, possible: String) -> void:
 
 func _item_name(item: Dictionary) -> String:
 	return str(ITEM.get(item.base_id,item.base_id))
+
+func _stake_hex(v:Variant)->bool:
+	if not v is String or v.length()!=64:return false
+	for c in v:
+		if "0123456789abcdef".find(c)<0:return false
+	return true
+
+func _stake_receipt(v:Variant,run:String,kind:String)->bool:
+	return v is Dictionary and v.size()==7 and v.has_all(["op_id","kind","profile_id","run_id","profile_rev","run_rev","outcome"]) \
+		and v.run_id==run and v.kind==kind and v.profile_id is String and not v.profile_id.is_empty() \
+		and v.op_id is String and v.op_id.begins_with("rt_") and _stake_hex(v.op_id.substr(3)) \
+		and v.profile_rev is int and v.profile_rev>=0 and v.run_rev is int and v.run_rev>0 and v.outcome is Dictionary
+
+func _stake_owned(owned:Dictionary,id:Variant)->Dictionary:
+	if not _stake_hex(id):return {}
+	var item:Variant=owned.get(id)
+	if not item is Dictionary or item.get("instance_id")!=id or not ITEM.has(item.get("base_id")):return {}
+	return item
+
+func _gate_settlement_text(s:Dictionary)->String:
+	if not get_meta("ordinary_echo_result",false) or not _confirm.is_empty() or typeof(s.get("ok"))!=TYPE_BOOL \
+			or not s.ok or s.get("phase")!="finished" or s.get("adapter")!="sluice_duel_elite_v1":return ""
+	var plan:Array={"evacuated":["lift","victory",1,"evacuate"],"dead":["breach","death",1,"die"], \
+		"boss_victory":["breach","victory",2,"evacuate"]}.get(s.get("outcome"),[])
+	if plan.is_empty() or s.get("node")!=plan[0] or s.get("last_battle")!=plan[1]:return ""
+	var run:Variant=s.get("run_id")
+	var rs:Variant=s.get("receipts")
+	var owned:Variant=s.get("owned")
+	var pending:Variant=s.get("pending")
+	var repair:Variant=s.get("repair")
+	var wins:Variant=s.get("contract_wins")
+	if not run is String or run.is_empty() or not rs is Array or rs.size()!=plan[2] \
+			or not owned is Dictionary or not pending is Dictionary or not pending.is_empty() \
+			or not repair is Dictionary or not repair.get("profile_revision") is int or not wins is Dictionary:return ""
+	var r:Variant=rs[-1]
+	if not _stake_receipt(r,run,plan[3]) or r.profile_rev!=repair.profile_revision:return ""
+	var o:Dictionary=r.outcome
+	if o.size()!=4 or not o.has_all(["secured_now","lost","landmark_choice","wear"]) \
+			or not o.secured_now is Array or not o.lost is Array or not o.wear is Dictionary:return ""
+	var beacon:=_stake_owned(owned,o.landmark_choice)
+	if beacon.is_empty() or beacon.get("run_id")!=run or beacon.get("drop_id") not in ["w1_landmark_a","w1_landmark_b"]:return ""
+	if s.outcome=="dead":
+		if wins.has(run) or not o.secured_now.is_empty() or o.lost.size()!=1 or not _stake_hex(o.lost[0]) or owned.has(o.lost[0]):return ""
+		var result:="Потеряно незакреплённых трофеев: 1."
+		var w:Dictionary=o.wear
+		if w.is_empty():return result
+		if w.size()!=4 or not w.has_all(["instance_id","affix_id","from","to"]) or not w.affix_id is String \
+				or not w.from is int or not w.to is int or w.to<0 or w.from!=w.to+1:return ""
+		var item:=_stake_owned(owned,w.instance_id)
+		var all_wear:Variant=s.get("wear")
+		var loadout:Variant=s.get("loadout")
+		if item.is_empty() or not all_wear is Dictionary or all_wear.get(w.instance_id)!=w \
+				or not loadout is Dictionary or not loadout.get("equipped") is Dictionary or not item.get("explicit_rolls") is Array:return ""
+		if not loadout.equipped.values().any(func(x:Variant)->bool:return x is Dictionary and x.get("instance_id")==w.instance_id):return ""
+		var axis:=""
+		for roll:Variant in item.explicit_rolls:
+			if roll is Dictionary and roll.get("affix_id")==w.affix_id and roll.get("value") is int and roll.value==w.from:
+				if not axis.is_empty():return ""
+				axis=Folio.AXES.get(roll.get("axis"),"")
+		if axis.is_empty():return ""
+		return result+"\nИзнос: %s · %s — %s %d → %d."%[_item_name(item),str(w.instance_id).left(6),axis,w.from,w.to]
+	if not o.lost.is_empty() or not o.wear.is_empty() or o.secured_now.size()!=plan[2]:return ""
+	var by_drop:={}
+	for id:Variant in o.secured_now:
+		var item:=_stake_owned(owned,id)
+		if item.is_empty() or item.get("run_id")!=run or item.get("drop_id") not in ["w1_gate","w1_breach"] or by_drop.has(item.drop_id):return ""
+		by_drop[item.drop_id]=item
+	if not by_drop.has("w1_gate"):return ""
+	if s.outcome=="evacuated":
+		return ("С Ворот в хранилище: %s."%_item_name(by_drop.w1_gate)) if not wins.has(run) else ""
+	if wins.get(run)!="close_sluice" or not by_drop.has("w1_breach"):return ""
+	var found:Variant=rs[0]
+	if not _stake_receipt(found,run,"found") or found.profile_id!=r.profile_id or found.op_id==r.op_id \
+			or found.run_rev+1!=r.run_rev or found.profile_rev+1!=r.profile_rev or found.outcome.size()!=1 \
+			or found.outcome.get("pending")!=by_drop.w1_breach.instance_id:return ""
+	return "В хранилище: с Ворот — %s; из Разлома — %s."%[_item_name(by_drop.w1_gate),_item_name(by_drop.w1_breach)]
 
 # A cold view proves the trophy, not which historical boss reducer ran.
 func _ordinary_echo_id(s: Dictionary) -> String:
