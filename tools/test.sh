@@ -166,3 +166,6 @@ ARPG_EARNED_PAIR_ROOT="$arm_root" timeout --kill-after=5s 90s "$godot" --headles
     --script "$root/tests/earned_heart_signature_pairs.gd" -- "$arm_root" 2>&1 | tee "$run/earned-heart-paired.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/earned-heart-paired.log"; then exit 1; fi
 grep -Fxq 'EARNED HEART PAIRED PREFIX PASS' "$run/earned-heart-paired.log"
+
+echo_root="$(mktemp -d "$run/arpg-echo-result.XXXXXXXX")"
+GODOT_BIN="$godot" bash "$root/tests/ordinary_echo_result.sh" "$echo_root" "$evidence"

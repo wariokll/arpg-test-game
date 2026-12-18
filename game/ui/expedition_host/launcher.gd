@@ -189,6 +189,8 @@ func _make_desk() -> Control:
 	var view:=super._make_desk()
 	if _mount_mode in ["new_campaign","continue_campaign"]:
 		view.set_meta("campaign_heart_trophy",true)
+	elif _mount_mode=="ordinary":
+		view.set_meta("ordinary_echo_result",true)
 	return view
 
 func _make_duel(ticket:Dictionary)->Control:

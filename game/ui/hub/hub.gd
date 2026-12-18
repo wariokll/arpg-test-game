@@ -147,7 +147,7 @@ func refresh(prefer := "") -> void:
 	_order.clear()
 	var p: String = s.get("phase","offline")
 	if _planning and p == "finished": p = "hub"
-	if p == "hub" and _gear_open: p = "gear"
+	if _gear_open and p in ["hub","finished"]: p = "gear"
 	_stage = ("gear:"+_gear_slot if p == "gear" and not _gear_slot.is_empty() else p) + (":confirm" if not _confirm.is_empty() else "")
 	var mast := HBoxContainer.new()
 	mast.add_theme_constant_override("separation",12)
@@ -263,6 +263,13 @@ func refresh(prefer := "") -> void:
 				_label(_list,result,21,INK)
 				_label(_list,"В хранилище: %d   ·   Место: %s" % [s.owned.size(),ROOM.get(s.node,s.node)],17,QUIET)
 				_action("camp","Вернуться в лагерь",_plan_again,true)
+				var echo_id := _ordinary_echo_id(s)
+				if not echo_id.is_empty():
+					var trophy := _label(_list,"Печать эха · в хранилище",18,CYAN)
+					trophy.name = "OrdinaryEchoTrophy"
+					var tradeoff := _label(_list,"У Стража с экипированной Печатью контрудар после парирования достаёт дальше перед собой, но больше не задевает цели сбоку. Обычный удар не меняется.",16,QUIET)
+					tradeoff.name = "OrdinaryEchoTradeoff"
+					_action("heart_gear","Открыть снаряжение",_open_echo_gear.bind(echo_id))
 			_:
 				_label(_list,"Сессия экспедиции недоступна. Поход не начат.",18,QUIET)
 	_alert = _label(_layout,_notice,15,GOLD)
@@ -412,6 +419,43 @@ func _show_pending_trophies(names: PackedStringArray, possible: String) -> void:
 func _item_name(item: Dictionary) -> String:
 	return str(ITEM.get(item.base_id,item.base_id))
 
+# A cold view proves the trophy, not which historical boss reducer ran.
+func _ordinary_echo_id(s: Dictionary) -> String:
+	if not get_meta("ordinary_echo_result",false) or _catalog == null or not _confirm.is_empty() \
+			or typeof(s.get("ok"))!=TYPE_BOOL or not s.ok or s.get("phase")!="finished" \
+			or s.get("outcome")!="boss_victory" or s.get("last_battle")!="victory" or s.get("node")!="breach":
+		return ""
+	var run:Variant=s.get("run_id")
+	var wins:Variant=s.get("contract_wins")
+	var receipts:Variant=s.get("receipts")
+	var pending:Variant=s.get("pending")
+	var owned:Variant=s.get("owned")
+	if not run is String or run.is_empty() or not wins is Dictionary or wins.get(run)!="close_sluice" \
+			or not receipts is Array or receipts.size()!=2 or not pending is Dictionary or not pending.is_empty() or not owned is Dictionary:
+		return ""
+	var found:Variant=receipts[0]
+	var saved:Variant=receipts[1]
+	if not found is Dictionary or not saved is Dictionary or found.get("run_id")!=run or saved.get("run_id")!=run \
+			or found.get("kind")!="found" or saved.get("kind")!="evacuate" \
+			or not found.get("outcome") is Dictionary or not saved.get("outcome") is Dictionary:
+		return ""
+	var id:Variant=found.outcome.get("pending")
+	var secure:Variant=saved.outcome.get("secured_now")
+	if not id is String or id.is_empty() or not secure is Array or secure.count(id)!=1:return ""
+	var item:Variant=owned.get(id)
+	if not item is Dictionary or item.get("instance_id")!=id or item.get("run_id")!=run \
+			or item.get("run_seed")!=s.get("seed") or item.get("drop_id")!="w1_breach" \
+			or item.get("base_id")!="echo_seal" or item.get("rule_ids")!=["counterpulse"] \
+			or not Items.check_instance_prepared(_catalog,item).ok:return ""
+	return id
+
+func _open_echo_gear(id:String)->void:
+	var s:=_state()
+	if _stage!="finished" or _stamp(s)!=_stamp(_snapshot) or _ordinary_echo_id(s)!=id:
+		refresh()
+		return
+	_open_gear()
+
 # Labels one confirmed trophy without awarding or moving any item.
 func _campaign_heart_trophy(s:Dictionary,visible_phase:String)->String:
 	if not get_meta("campaign_heart_trophy",false) or visible_phase!="finished" or not _confirm.is_empty():
@@ -530,7 +574,10 @@ func _leave_gear() -> void:
 		refresh(source)
 	else:
 		_gear_open = false
-		refresh("gear")
+		refresh("heart_gear" if _gear_returns_to_result() else "gear")
+
+func _gear_returns_to_result() -> bool:
+	return not _planning and _snapshot.get("phase") == "finished"
 
 func _set_gear(slot: String, item_id: String) -> void:
 	var edit := _prepared_gear.duplicate()
@@ -604,7 +651,7 @@ func _repair_list(owned:Dictionary)->void:
 func _gear_view(owned: Dictionary) -> void:
 	_label(_list,_gear_summary(),17,CYAN)
 	if _gear_slot.is_empty():
-		_action("gear_back","Назад в лагерь  ·  сохранить выбор до старта",_leave_gear)
+		_action("gear_back","Назад к итогу" if _gear_returns_to_result() else "Назад в лагерь  ·  сохранить выбор до старта",_leave_gear)
 		_label(_list,"За две разные сигнатуры: +1 к настройке. При гибели незакреплённая добыча пропадает; одно свойство незастрахованного предмета может ослабнуть на 1. Страхуется один взятый предмет.",16,QUIET)
 		_repair_list(owned)
 		for slot in Catalog.MAIN_SLOTS + Catalog.RELIC_SLOTS:
