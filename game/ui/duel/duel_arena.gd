@@ -397,9 +397,9 @@ func _lunge_marker(zone: Dictionary) -> Array:
 	return [F.line_cmd(stem,INK,5.0),F.line_cmd(arrow,INK,5.0),
 		F.line_cmd(stem,F.BONE,2.3),F.line_cmd(arrow,F.BONE,2.3)]
 
-func _travel_ops(player: Vector2) -> Array:
+func _travel_ops(player: Vector2, for_protection:=false) -> Array:
 	var ops: Array = []
-	if not art_enabled or _reduced_effects or animator.last_travel.is_empty():
+	if not art_enabled or (_reduced_effects and not for_protection) or animator.last_travel.is_empty():
 		return ops
 	for i in animator.last_travel.size():
 		var behind := screen_point(animator.last_travel[i])
@@ -502,9 +502,26 @@ func _notch_alpha(mask:Dictionary,p:Vector2)->float:
 	var uv:=Vector2i(((p-rect.position)/rect.size*Vector2(img.get_size())).floor())
 	return img.get_pixelv(uv).a if Rect2i(Vector2i.ZERO,img.get_size()).has_point(uv) else 0.0
 
+func _stroke_over_tab(tab:Rect2,travel:Array)->bool:
+	var vertices:=[tab.position,Vector2(tab.end.x,tab.position.y),tab.end,Vector2(tab.position.x,tab.end.y)]
+	for stroke:Dictionary in travel:
+		var pts:PackedVector2Array=stroke.points
+		var r_sq:float=stroke.width*stroke.width*0.25
+		for i in range(pts.size()-1):
+			var a:=pts[i]
+			var b:=pts[i+1]
+			if a.distance_squared_to(a.clamp(tab.position,tab.end))<=r_sq or b.distance_squared_to(b.clamp(tab.position,tab.end))<=r_sq:
+				return true
+			for n in vertices.size():
+				var corner:Vector2=vertices[n]
+				if corner.distance_squared_to(Geometry2D.get_closest_point_to_segment(corner,a,b))<=r_sq \
+						or Geometry2D.segment_intersects_segment(corner,vertices[(n+1)%vertices.size()],a,b)!=null:
+					return true
+	return false
+
 ## An existing hidden foot reference can get one quiet recovery tab. It is
 ## an open stamp on bare floor, not another target, ray, dodge or hit signal.
-func _occluded_player_notch(p:Vector2,e:Vector2,hero:Array,foe:Array,rim:Array,arrows:Array,ground:Array)->Array:
+func _occluded_player_notch(p:Vector2,e:Vector2,hero:Array,foe:Array,rim:Array,arrows:Array,ground:Array,travel:Array)->Array:
 	if not get_meta("campaign_player_notch",false) or not art_enabled or snapshot.outcome!="running" or snapshot.phase!="active" or p.y>e.y:
 		return []
 	var player_mask:=_notch_sprite_mask(hero)
@@ -553,6 +570,8 @@ func _occluded_player_notch(p:Vector2,e:Vector2,hero:Array,foe:Array,rim:Array,a
 				for i in 2:
 					var sample:=a+Vector2(i+0.5,j+0.5)
 					if _notch_alpha(player_mask,sample)>0.0 or _notch_alpha(enemy_mask,sample)>0.0:return []
+			# Test the whole painted tile, not only its logical pixel centers.
+			if _stroke_over_tab(Rect2(a,Vector2(2,2)),travel):return []
 			var b:=a+Vector2(2,2)
 			var op:=_fill(PackedVector2Array([a,Vector2(b.x,a.y),b,Vector2(a.x,b.y)]),colors[key])
 			op["campaign_player_notch"]=true
@@ -605,7 +624,8 @@ func art_commands() -> Array:
 	else:
 		ops.append_array(foe)
 		ops.append_array(hero)
-	ops.append_array(_occluded_player_notch(player,enemy,hero,foe,signal_ops,lunge_ops,mine_ops+ground_skill+travel_ops))
+	var travel_mask:=_travel_ops(player,true) if _reduced_effects and get_meta("campaign_player_notch",false) and snapshot.phase=="active" else travel_ops
+	ops.append_array(_occluded_player_notch(player,enemy,hero,foe,signal_ops,lunge_ops,mine_ops+ground_skill,travel_mask))
 	ops.append_array(_impact_ops())
 	# Keep silhouettes from masking the lobe boundary. Enemy warnings still
 	# receive the final rim layer and therefore the higher visual priority.
