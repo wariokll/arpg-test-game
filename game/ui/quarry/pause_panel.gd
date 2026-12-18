@@ -5,7 +5,7 @@ const S:=preload("res://ui/quarry/skin.gd")
 const H:=preload("res://ui/quarry/combat_hud.gd")
 var resume_button: Button
 var effects_button: Button
-static func build(origin: String, pad: bool, effects: Object = null) -> Control:
+static func build(origin: String, pad: bool, effects: Object = null, earned_control: String = "") -> Control:
 	var sheet=load("res://ui/quarry/pause_panel.gd").new()
 	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sheet.mouse_filter=Control.MOUSE_FILTER_STOP
@@ -18,7 +18,9 @@ static func build(origin: String, pad: bool, effects: Object = null) -> Control:
 	var col:=VBoxContainer.new();col.add_theme_constant_override("separation",9);pane.add_child(col)
 	col.add_child(S.label("■   КАРЬЕР РАЗЛОМОВ  /  БОЙ",13,S.AMBER))
 	col.add_child(S.label("Пауза",27,S.INK))
-	col.add_child(S.label("Бой продолжится с этого момента.",16,S.SOFT))
+	var intro:="Бой продолжится с этого момента."
+	if not earned_control.is_empty():intro+="\nВ бою: %s [%s]" % [earned_control,"RB" if pad else "G"]
+	col.add_child(S.label(intro,16,S.SOFT))
 	var acts:=HBoxContainer.new();acts.add_theme_constant_override("separation",7);col.add_child(acts)
 	for id: String in ["light","dash","guard" if origin=="counter" else "mine"]:
 		var slot:=S.box(S.PLATE,S.EDGE,8,7);acts.add_child(slot)

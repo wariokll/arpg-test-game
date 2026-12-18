@@ -28,6 +28,7 @@ var _paused := false
 var _pause_button: Button
 var _pause_panel: Control
 const PauseSheet:=preload("res://ui/quarry/pause_panel.gd")
+const EarnedKit:=preload("res://training/ward_v1_trial/ward_kernel.gd")
 const QTheme:=preload("res://ui/quarry/skin.gd")
 const ResumeNotice:=preload("res://ui/quarry/battle_resume_notice.gd")
 
@@ -257,7 +258,12 @@ func _toggle_pause() -> void:
 	active_duel.set_physics_process(not _paused)
 	_pause_button.visible=not _paused
 	if _paused:
-		_pause_panel=PauseSheet.build(active_duel.snapshot.archetype,active_duel.hud.pad_mode,visual_effects)
+		var earned_control:=""
+		if server_ward_study:
+			match EarnedKit.snapshot_mode(active_duel.snapshot):
+				EarnedKit.TRAIL:earned_control="Ложный след"
+				EarnedKit.WARD:earned_control="Заслон"
+		_pause_panel=PauseSheet.build(active_duel.snapshot.archetype,active_duel.hud.pad_mode,visual_effects,earned_control)
 		active_duel.add_child(_pause_panel)
 		_pause_panel.resume_requested.connect(_toggle_pause)
 		_pause_panel.resume_button.grab_focus()
