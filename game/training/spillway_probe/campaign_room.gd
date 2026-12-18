@@ -2,6 +2,18 @@ extends "res://training/spillway_probe/camp.gd"
 ## Presentation/input only: no Coordinator, journal path, receipt or loot.
 signal reached_crossing
 var _signalled:=false
+const STOCK_MOVE_HINT := "WASD / стрелки или стик / крестовина: движение · Пробел / B: рывок"
+const BLUR_KEYS := [KEY_ENTER,KEY_ESCAPE,KEY_SPACE,KEY_W,KEY_A,KEY_S,KEY_D,KEY_UP,KEY_LEFT,KEY_DOWN,KEY_RIGHT]
+const BLUR_BUTTONS := [JOY_BUTTON_A,JOY_BUTTON_B,JOY_BUTTON_BACK,JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_RIGHT]
+const STICK_DEADZONE := 0.3 # Same radial threshold as the inherited input adapter.
+var _window_blurred := false
+var _app_blurred := false
+var _physical := {}
+var _until_release := {}
+var _sticks := {"move":Vector2.ZERO,"aim":Vector2.ZERO}
+var _until_neutral := {}
+var _rebase_sticks := {}
+
 
 # The west/east shapes are repeated as an illustration, not flow direction.
 const BANK_CELS:={
@@ -77,17 +89,106 @@ func prepare_crossing(origin:String,seat:int)->bool:
 
 func _ready()->void:
 	super._ready()
-	_camp_exit.text="К переправе · Esc / Back" if _seat>=0 else "К переправе · Esc"
+	_camp_exit.text="К переправе · Back" if _seat>=0 else "К переправе · Esc"
 	_camp_exit.tooltip_text="Новая попытка начнётся от входа."
 
 func _room_caption()->String:
 	return "СБРОС  /  ВОДНАЯ ПЕРЕПРАВА"
 
 func _room_footer()->String:
-	return "Esc / Back: вернуться к переправе" if _seat>=0 else "Esc: вернуться к переправе"
+	return "Back: вернуться к переправе" if _seat>=0 else "Esc: вернуться к переправе"
 
 func _room_start()->String:
-	return "Enter / A: начать переход" if _seat>=0 else "Enter: начать переход"
+	return "A: начать переход" if _seat>=0 else "Enter: начать переход"
+
+func _move_hint()->String:
+	return "Стик / крестовина: движение · B: рывок" if _seat>=0 else "WASD / стрелки: движение · Пробел: рывок"
+
+func word(at:Vector2,text:String,font_size:int=17,tone:Color=INK)->void:
+	# Override the one inherited help line; the stock renderer stays untouched.
+	super.word(at,_move_hint() if text==STOCK_MOVE_HINT else text,font_size,tone)
+
+func _notification(what:int)->void:
+	match what:
+		NOTIFICATION_WM_WINDOW_FOCUS_OUT: _window_blurred=true
+		NOTIFICATION_WM_WINDOW_FOCUS_IN: _window_blurred=false
+		NOTIFICATION_APPLICATION_FOCUS_OUT: _app_blurred=true
+		NOTIFICATION_APPLICATION_FOCUS_IN: _app_blurred=false
+	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		for id in _physical:_until_release[id]=true
+		for id in _sticks:
+			var sampled:Vector2=_sticks[id]
+			_rebase_sticks[id]=true
+			if not sampled.is_finite() or sampled.length_squared()>=STICK_DEADZONE*STICK_DEADZONE:
+				_until_neutral[id]=true
+	super._notification(what) # Existing Adapter reset; never edits state or tape.
+	if what in [NOTIFICATION_WM_WINDOW_FOCUS_IN,NOTIFICATION_APPLICATION_FOCUS_IN]:
+		focused=not _window_blurred and not _app_blurred and is_inside_tree() \
+			and (DisplayServer.get_name()=="headless" or get_window().has_focus())
+
+func _clear_blurred_release(e:InputEvent,code:int)->void:
+	# Do not replay a pending A/Enter owner; only drain the inherited latches.
+	if e is InputEventKey:
+		if code==KEY_ENTER:_pressed_start.erase("enter")
+		if code==KEY_SPACE:blocked_dash.erase(KEY_SPACE)
+	elif e is InputEventJoypadButton:
+		if code==JOY_BUTTON_A:_pressed_start.erase("pad:%d"%e.device)
+		if code==JOY_BUTTON_B:blocked_dash.erase(JOY_BUTTON_B)
+
+func _input(e:InputEvent)->void:
+	if not is_visible_in_tree() or closing:return
+	var id:=""
+	var code:=-1
+	if e is InputEventKey:
+		code=e.physical_keycode if e.physical_keycode!=0 else e.keycode
+		if code in BLUR_KEYS:id="key:%d:%d"%[e.device,code]
+	elif e is InputEventJoypadButton and _seat>=0 and e.device==_seat:
+		code=e.button_index
+		if code in BLUR_BUTTONS:id="pad:%d:%d"%[e.device,code]
+	if not id.is_empty():
+		if e.is_echo():return
+		if e.is_pressed():
+			_physical[id]=true
+			if not focused:_until_release[id]=true
+			if _until_release.has(id):
+				get_viewport().set_input_as_handled()
+				return
+		else:
+			_physical.erase(id)
+			if _until_release.erase(id):
+				_clear_blurred_release(e,code)
+				get_viewport().set_input_as_handled()
+				return
+	if e is InputEventJoypadMotion and _seat>=0 and e.device==_seat \
+			and e.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y,JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y]:
+		var axis_name:="move" if e.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y] else "aim"
+		var pos:Vector2=_sticks[axis_name]
+		if e.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_RIGHT_X]:pos.x=e.axis_value
+		else:pos.y=e.axis_value
+		_sticks[axis_name]=pos
+		var finite:=pos.is_finite()
+		var neutral:=finite and pos.length_squared()<STICK_DEADZONE*STICK_DEADZONE
+		if _until_neutral.has(axis_name) or not focused:
+			if neutral:_until_neutral.erase(axis_name)
+			else:_until_neutral[axis_name]=true
+			if not focused or not neutral:
+				get_viewport().set_input_as_handled()
+				return
+		if _rebase_sticks.has(axis_name) and begun and state.get("result")=="running":
+			# The adapter was zeroed on blur, but hardware reports one axis
+			# at a time. Rebase both sampled coordinates after a real neutral.
+			# A neutral reached while unfocused is rebased on the first
+			# focused sample. Never forward an incomplete or non-finite pair.
+			if finite:
+				if axis_name=="move":input.motion=pos
+				else:
+					input.stick=pos
+					if Adapter._quantize(pos)!=Vector2i.ZERO:input.aim_from_mouse=false
+				_rebase_sticks.erase(axis_name)
+			else:_until_neutral[axis_name]=true
+			get_viewport().set_input_as_handled()
+			return
+	super._input(e)
 
 func step()->bool:
 	var advanced:=super.step()
