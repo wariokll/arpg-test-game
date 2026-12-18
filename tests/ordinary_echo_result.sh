@@ -54,3 +54,6 @@ for phase in source live; do
   check_log "$fence/legacy-$phase.log" "^CAMPAIGN LAUNCHER $phase checks=[1-9][0-9]* failures=0$"
 done
 run_echo legacy
+copy_case landing route_boss_victory/boss_win
+run_echo landing-launch
+run_echo landing-cold
