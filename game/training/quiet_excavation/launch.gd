@@ -52,6 +52,16 @@ func new_room(id:int)->Control:
 	a.start(id,0)
 	a.close_requested.connect(func():closes+=1)
 	return a
+func drawn_area(parts:Array[Rect2],origin:Vector2i,size:Vector2i)->int:
+	var hits:=0
+	for y:int in range(size.y):
+		for x:int in range(size.x):
+			var pixel:=Vector2(origin+Vector2i(x,y))+Vector2(0.5,0.5)
+			for rect:Rect2 in parts:
+				if rect.has_point(pixel):
+					hits+=1
+					break
+	return hits
 func run()->void:
 	root.size=Vector2i(800,600)
 	root.content_scale_size=Vector2i.ZERO
@@ -59,6 +69,17 @@ func run()->void:
 		var a:=new_room(1)
 		a.close_requested.connect(func():quit())
 		return
+	var closed:=Room._gate_frame(false)
+	var opened:=Room._gate_frame(true)
+	ck(closed.size()==9 and opened.size()==4 and closed.slice(0,4)==opened,"open gate removes bars, not frame")
+	var aperture:=Rect2(314,323,22,7)
+	ck(not opened.any(func(r:Rect2)->bool:return r.intersects(aperture)) and closed.any(func(r:Rect2)->bool:return r.intersects(aperture)),"a real gap opens independent of colour")
+	var chute:=Room._chute_marks()
+	ck(chute.size()==15,"three downward step marks")
+	for i:int in range(0,chute.size(),5):
+		ck(chute[i+4].position.y>chute[i].position.y and chute[i+4].position.x>chute[i].position.x and chute[i+4].position.x<chute[i+1].position.x,"step tips point down")
+	var body:=Room._crate_body()
+	ck(body.size()==2 and body[0].size==Vector2(14,11) and body[1].size==Vector2(8,3),"shared stepped crate shape")
 	var a:=new_room(1)
 	await process_frame
 	ck(a.size==Vector2(800,600) and a.view().actions[0].key=="drop:","800×600 view")
@@ -117,8 +138,14 @@ func run()->void:
 	swing(b,"take:cache_crate",true)
 	swing(b,"walk:lift_base",true)
 	ck(b._walk_target(b.view()).is_empty(),"Lift is not a map destination")
+	var closed_parts:=Room._gate_frame(b.view().canvas.gate)
 	swing(b,"lift:",true)
 	ck(b.view().canvas.gate and b.view().canvas.g=="grate_top","free lift moves guard")
+	var open_parts:=Room._gate_frame(b.view().canvas.gate)
+	ck(drawn_area(closed_parts,Vector2i(317,314),Vector2i(16,28))==139 and drawn_area(open_parts,Vector2i(317,314),Vector2i(16,28))==0,"accepted Lift clears the drawn 16-pixel throat")
+	ck(drawn_area(closed_parts,Vector2i(324,314),Vector2i(2,28))==8 and drawn_area(open_parts,Vector2i(324,314),Vector2i(2,28))==0,"only closed covers the centre line")
+	ck(drawn_area(Room._crate_body(),Vector2i(-8,-8),Vector2i(16,16))==178 and drawn_area(Room._crate_body(),Vector2i(-7,-7),Vector2i(14,14))==178,"crate shape is contained in fourteen pixels")
+	ck(drawn_area(Room._chute_marks(),Vector2i(197,226),Vector2i(10,118))==60 and drawn_area(Room._chute_marks(),Vector2i(201,226),Vector2i(2,4))==0 and drawn_area(Room._chute_marks(),Vector2i(201,230),Vector2i(2,2))==4,"chute chevrons step down into the centre")
 	var at_lift:Dictionary=b.view()
 	ck(b._walk_target(at_lift)=="crossing","default action shows its actual crossing")
 	tap_key(KEY_DOWN)

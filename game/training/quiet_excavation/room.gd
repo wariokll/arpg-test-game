@@ -138,10 +138,44 @@ func word(at:Vector2,text:String,font_size:int=14,ink:Color=INK)->void:
 	draw_string(ThemeDB.fallback_font,at,text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,ink)
 func line(a:Vector2,b:Vector2,tone:Color,w:float=3.0)->void:
 	draw_line(a,b,tone,w,false)
+static func _crate_body()->Array[Rect2]:
+	var parts:Array[Rect2]=[Rect2(-7,-4,14,11),Rect2(-4,-7,8,3)]
+	return parts
+
+static func _gate_frame(open:bool)->Array[Rect2]:
+	var parts:Array[Rect2]=[Rect2(309,314,5,28),Rect2(336,314,5,28),Rect2(309,314,8,5),Rect2(333,314,8,5)]
+	if not open:
+		parts.append(Rect2(314,324,22,4))
+		for x:int in [316,322,328,334]:parts.append(Rect2(x,319,2,19))
+	return parts
+
+static func _chute_marks()->Array[Rect2]:
+	var parts:Array[Rect2]=[]
+	for y:int in [226,282,338]:
+		for x:int in [197,205]:parts.append(Rect2(x,y,2,2))
+		for x:int in [199,203]:parts.append(Rect2(x,y+2,2,2))
+		parts.append(Rect2(201,y+4,2,2))
+	return parts
+
+func _stonework()->void:
+	var shadow:=Color("#182430")
+	draw_rect(Rect2(32,278,447,10),shadow)
+	draw_rect(Rect2(32,491,447,10),shadow)
+	for x:int in [44,107,169,231,350,412]:
+		draw_rect(Rect2(x,275,29,3),shadow)
+		draw_rect(Rect2(x+8,488,23,3),shadow)
+	draw_rect(Rect2(158,401,67,48),shadow)
+	draw_rect(Rect2(166,394,51,55),shadow)
+	draw_rect(Rect2(175,390,32,8),shadow)
+	draw_rect(Rect2(194,204,16,210),shadow)
+	for x:int in [437,446]:draw_rect(Rect2(x,205,2,210),shadow)
+
 func crate(at:Vector2)->void:
-	draw_rect(Rect2(at-Vector2(7,7),Vector2(14,14)),WARM,false,2)
-	line(at-Vector2(7,7),at+Vector2(7,7),WARM,1)
-	line(at+Vector2(7,-7),at+Vector2(-7,7),WARM,1)
+	for part:Rect2 in _crate_body():draw_rect(Rect2(part.position+at,part.size),WARM)
+	draw_rect(Rect2(at+Vector2(-7,1),Vector2(14,6)),Color("#825239"))
+	for x:int in [-4,2]:draw_rect(Rect2(at+Vector2(x,-5),Vector2(2,12)),Color("#483233"))
+	draw_rect(Rect2(at+Vector2(-1,0),Vector2(2,2)),INK)
+
 func _walk_target(v:Dictionary)->String:
 	var choices:Array=v.get("actions",[])
 	var slot:int=v.get("selection",-1)
@@ -169,19 +203,19 @@ func _draw()->void:
 	word(Vector2(24,62),"Вынесите ящик из нижнего тайника.",16,SOFT)
 	draw_rect(Rect2(32,82,447,206),Color("#253443"))
 	draw_rect(Rect2(32,349,447,152),Color("#21303e"))
+	_stonework()
 	var top:=PackedVector2Array([POS.lift_top,POS.cover_e,POS.cover_w,POS.exit])
+	draw_polyline(top,Color("#182430"),9,false)
 	draw_polyline(top,SAFE,3,false)
 	line(POS.exit,POS.lift_top,SOFT,7)
 	line(POS.crossing,POS.grate_top,SOFT,5)
 	line(POS.cache,POS.lift_base,SOFT,7)
-	line(POS.ledge,POS.cache,SOFT)
+	line(POS.ledge,POS.cache,Color("#4d626a"),2)
 	line(POS.lift_base,POS.lift_top,SAFE)
 	line(POS.watch,POS.grate_top,ALERT)
-	for y:int in [236,292,350]:word(Vector2(191,y),"↓",22)
+	for mark:Rect2 in _chute_marks():draw_rect(mark,INK)
 	for y:int in [236,292,350]:word(Vector2(433,y),"↑",22,SAFE)
-	draw_rect(Rect2(309,314,32,28),BG)
-	for x:int in [312,319,326,333]:
-		line(Vector2(x,315),Vector2(x,322 if data.gate else 341),INK,2)
+	for block:Rect2 in _gate_frame(data.gate):draw_rect(block,SOFT)
 	word(Vector2(346,335),"Решётка",13)
 	word(Vector2(43,183),"Выход")
 	word(Vector2(156,174),"Уступ")
