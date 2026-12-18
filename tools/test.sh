@@ -237,3 +237,17 @@ for mode in create resume probe race arena arena_cold settle_boss settled_boss; 
   if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$water_ui/$mode.log"; then exit 1; fi
   grep -Eq "^SPILLWAY CAMPAIGN UI $mode checks=[1-9][0-9]* failures=0$" "$water_ui/$mode.log"
 done
+
+# Opt-in Trapper: fresh Linux source only, no old profiles or portable build.
+water_trapper="$(mktemp -d "$run/arpg-water-trapper.XXXXXXXX")"
+mkdir -p "$water_trapper"/{data,home,config,cache,tmp}
+for role_phase in record cold; do
+  ARPG_WATER_TRAPPER_ROOT="$water_trapper" HOME="$water_trapper/home" \
+    XDG_DATA_HOME="$water_trapper/data" XDG_CONFIG_HOME="$water_trapper/config" \
+    XDG_CACHE_HOME="$water_trapper/cache" TMPDIR="$water_trapper/tmp" \
+    timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
+    --script "$root/tests/spillway_trapper_source.gd" -- "$role_phase" "$water_trapper" \
+    2>&1 | tee "$water_trapper/$role_phase.log"
+  if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$water_trapper/$role_phase.log"; then exit 1; fi
+  grep -Eq "^SPILLWAY TRAPPER SOURCE $role_phase checks=[1-9][0-9]* failures=0 entry_trapper=true crossing_ticks=56 crossing_hp=12 boss=T0-unopened$" "$water_trapper/$role_phase.log"
+done
