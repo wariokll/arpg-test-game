@@ -169,3 +169,9 @@ grep -Fxq 'EARNED HEART PAIRED PREFIX PASS' "$run/earned-heart-paired.log"
 
 echo_root="$(mktemp -d "$run/arpg-echo-result.XXXXXXXX")"
 GODOT_BIN="$godot" bash "$root/tests/ordinary_echo_result.sh" "$echo_root" "$evidence"
+
+spillway_route="$(mktemp -d "$run/arpg-spillway-route.XXXXXXXX")"
+ARPG_SPILLWAY_ROUTE_ROOT="$spillway_route" timeout --kill-after=5s 90s "$godot" --headless --path "$root/game" \
+   --script "$root/tests/spillway_route_projection.gd" -- "$spillway_route" 2>&1 | tee "$run/spillway-route-projection.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/spillway-route-projection.log"; then exit 1; fi
+grep -Eq '^SPILLWAY ROUTE PROJECTION checks=[1-9][0-9]* failures=0$' "$run/spillway-route-projection.log"
