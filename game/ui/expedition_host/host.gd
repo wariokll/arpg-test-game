@@ -149,8 +149,13 @@ func _open_duel(ticket: Dictionary) -> void:
 	view.checkpoint_failed.connect(_on_checkpoint_failed.bind(view))
 	desk.hide()
 	add_child(view)
-	# This is only a static prop on the verified standard Gallery arena.
-	view.arena.set_gallery_detail(ticket.get("node")=="gallery" and ticket.get("encounter")=="fixture")
+	# The stock inlay remains on any verified Gallery ticket.
+	var gallery:bool=ticket.get("node")=="gallery" and ticket.get("encounter")=="fixture"
+	view.arena.set_gallery_detail(gallery)
+	# Canonical mounted session, not the launcher's transport defaults. Water
+	# inherits local_player and a false ward flag before mounting its own script.
+	if gallery and session.get_script()==Coordinator and session._profile_id=="local_player" and not session._ward_study:
+		view.arena.set_ordinary_gallery_strata(true)
 	view.arena.set_ordinary_elite_visual(ticket.get("node")=="gate" and ticket.get("encounter")=="quarry_elite")
 	view.arena.set_reduced_effects(visual_effects.reduced)
 	_pause_button = Button.new()

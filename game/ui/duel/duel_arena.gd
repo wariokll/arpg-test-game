@@ -5,6 +5,7 @@ const F := preload("res://art/quarry/footprint.gd")
 const Animator := preload("res://art/pixel_quarry/animator.gd")
 const WardGlyph:=preload("res://art/pixel_quarry/trail_ward_cues/presentation.gd")
 const HeartShutter:=preload("res://ui/duel/heart_shutter.gd")
+const GalleryStrata:=preload("res://ui/duel/gallery_strata.gd")
 const HeartLunge:=preload("res://ui/duel/heart_lunge.gd")
 const SignatureView := preload("res://ui/duel/signature_view.gd")
 const FAN_COLD := Color("#91bfc2")
@@ -50,6 +51,8 @@ var art_enabled := true # Regression view: do not hide hazards when no actor art
 
 var _reduced_effects := false
 var _gallery_detail := false
+var _ordinary_gallery_strata:=false
+var _strata_textures:Dictionary={}
 var _ordinary_elite_visual := false
 const ELITE_CROSSCUT:=preload("res://art/pixel_quarry/characters/elite_crosscut_brace.png")
 
@@ -62,6 +65,11 @@ func set_gallery_detail(on:bool)->void:
 	if _gallery_detail!=on:
 		_gallery_detail=on
 		queue_redraw()
+
+func set_ordinary_gallery_strata(on:bool)->void:
+	if _ordinary_gallery_strata==on:return
+	_ordinary_gallery_strata=on
+	queue_redraw()
 
 func set_reduced_effects(reduced: bool) -> void:
 	if _reduced_effects == reduced:
@@ -83,7 +91,7 @@ func _ready() -> void:
 				_actors[key] = load(file)
 
 func pixel_texture(key: String) -> Texture2D:
-	return ASSETS.get(key,_actors.get(key))
+	return ASSETS.get(key,_actors.get(key,_strata_textures.get(key)))
 
 func observe_snapshot(next: Dictionary, events: Array, accepted_frame: Dictionary = {}) -> void:
 	if next.get("tick",0)<snapshot.get("tick",0) or next.get("active_signature")!=snapshot.get("active_signature"):
@@ -200,6 +208,14 @@ func _field_ops() -> Array:
 	ops.append(F.line_cmd(field,Color("#101d24"),6.0))
 	ops.append(F.line_cmd(field,Color("#78918e"),2.3))
 	return ops
+
+func _gallery_strata_ops()->Array:
+	if not art_enabled or not _gallery_detail or not _ordinary_gallery_strata:return []
+	var frame:=GalleryStrata.cel(snapshot,_reduced_effects)
+	var key:=GalleryStrata.PREFIX+str(frame)
+	if not _strata_textures.has(key):_strata_textures[key]=GalleryStrata.make(frame)
+	var piece:=_sprite(key,screen_point(GalleryStrata.ANCHOR),GalleryStrata.PIVOT,GalleryStrata.SCALE)
+	return [piece] if Rect2(Vector2.ZERO,size).intersects(piece.rect) else []
 
 func _set_ops() -> Array:
 	if not art_enabled:
@@ -634,6 +650,7 @@ func art_commands() -> Array:
 	if snapshot.is_empty() or size.x <= 0 or size.y <= 0:
 		return ops
 	ops.append_array(_field_ops())
+	ops.append_array(_gallery_strata_ops())
 	ops.append_array(_set_ops())
 	var fan_rim := []
 	var mine_ops:=_mine_ops()

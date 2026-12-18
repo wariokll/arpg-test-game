@@ -218,7 +218,7 @@ ui_user="$water_ui/data/godot/app_userdata/ARPG Test Game"
 mkdir -p "$ui_user/quarry_campaign"
 cp -a -- "$stock_in" "$ui_user/expedition_v2"
 cp -a -- "$archive_in" "$ui_user/quarry_campaign/ward_study_campaign"
-for mode in create resume probe race focus attempt arena arena_cold settle_boss settled_boss; do
+for mode in gallery_scope create resume probe race focus attempt arena arena_cold settle_boss settled_boss; do
   ui_data="$water_ui/data"
   if [[ "$mode" == resume ]]; then
     # Freeze A/B's real crossing entrance before the ordinary success lane advances.
@@ -229,6 +229,9 @@ for mode in create resume probe race focus attempt arena arena_cold settle_boss 
     done
   elif [[ "$mode" == race || "$mode" == focus || "$mode" == attempt ]]; then
     ui_data="$water_ui/$mode-data"
+  elif [[ "$mode" == gallery_scope ]]; then
+    ui_data="$water_ui/$mode-data"
+    mkdir -p "$ui_data" # Fresh Water regression, not the crossing/boss journal.
   fi
   ARPG_WATER_UI_ROOT="$water_ui" HOME="$water_ui/home" \
     XDG_DATA_HOME="$ui_data" XDG_CONFIG_HOME="$water_ui/config" \
