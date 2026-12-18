@@ -3,6 +3,7 @@ extends Control
 signal close_requested
 const Lab := preload("res://training/pathfinder_shot/shot_lab.gd")
 const C := preload("res://core/combat/fixture_combat.gd")
+const Art := preload("res://training/pathfinder_shot/pixel_ranger.gd")
 const Controls := preload("res://ui/duel/duel_input.gd")
 const FLOOR := Color("#172733")
 const EDGE := Color("#729394")
@@ -33,6 +34,11 @@ var _window_blurred:=false
 var _app_blurred:=false
 var _begun:=false
 var _closing:=false
+var _art_launch:=-1
+var _art_launch_aim:=Vector2i.RIGHT
+var _art_bow_ready:=0
+var _art_stride:=0
+var _art_moving:=false
 
 func configure(seat:int,manual:=false)->bool:
 	if is_inside_tree() or seat<0:return false
@@ -60,6 +66,11 @@ func _reset()->void:
 	_frames.clear()
 	_events.clear()
 	_aim=Vector2i.RIGHT
+	_art_launch=-1
+	_art_launch_aim=Vector2i.RIGHT
+	_art_bow_ready=0
+	_art_stride=0
+	_art_moving=false
 	_begun=false
 	queue_redraw()
 
@@ -175,8 +186,17 @@ func advance_tick()->bool:
 	if not result.ok:
 		push_error("Pathfinder frame refused: "+result.error)
 		return false
+	var prior:=Vector2i(body.x,body.y)
 	_lab=result.state
 	_aim=Vector2i(frame.aim_x,frame.aim_y)
+	var walk:=Vector2i(_lab.body.x,_lab.body.y)-prior
+	_art_moving=walk!=Vector2i.ZERO
+	_art_stride=posmod(_art_stride+maxi(absi(walk.x),absi(walk.y)),144)
+	for e:Dictionary in result.events:
+		if e.kind=="launch" and e.source==C.PLAYER and e.skill_id=="pathfinder_shot":
+			_art_launch=e.tick
+			_art_launch_aim=_aim
+			_art_bow_ready=_lab.body.light_ready
 	_frames.append(frame.duplicate(true))
 	_events.append_array(result.events.duplicate(true))
 	queue_redraw()
@@ -237,6 +257,58 @@ func visible_marks()->Dictionary:
 		m["shot_dir"]=Vector2(_lab.shot.delta).normalized()
 	return m
 
+# Temporal weapon slot for the next accepted frame; it does not predict
+# contacts. A held laboratory request still needs a neutral frame.
+func _next_weapon_phase()->String:
+	var body:Dictionary=_lab.body
+	var next:int=body.tick+1
+	# Lab returns the Core terminal before it can create a new projectile.
+	if next>=C.MAX_TICK:return "last"
+	if not _lab.shot.is_empty():return "flight"
+	if next<body.dash_until:return "dash"
+	if next<body.light_ready:return "recover"
+	if _lab.shoot_held:return "rearm"
+	return "ready"
+
+func weapon_caption()->String:
+	if not _begun:return "Enter / A: начать тренировку"
+	if not _focused:return "Пауза  ·  отпусти кнопки и стики"
+	if _lab.body.outcome!="running":return "Тренировка окончена  ·  R / Start: заново"
+	match _next_weapon_phase():
+		"last":return "Последний такт  ·  новый выстрел недоступен"
+		"flight":return "Стрела в полёте"
+		"dash":return "Рывок  ·  оружие недоступно"
+		"recover":return "Восстановление оружия"
+		"rearm":return "Выстрел: нужен новый нажим"
+	return "Оружие готово"
+
+# Display-only channel. A taut ready stance is not a windup or extra action.
+# Static mode drops only the decorative gait, never the accepted pose.
+func pixel_marks(m:Dictionary,motion:=true)->Dictionary:
+	if m.is_empty():return {}
+	var p:Dictionary=_lab.body
+	var t:int=p.tick
+	var pose:="carry"
+	var facing:Vector2i=m.aim_world
+	if _begun and p.outcome=="running":
+		var age:=t-_art_launch
+		if _art_launch>=0 and age>=0 and age<2:
+			pose="release"
+			facing=_art_launch_aim
+		elif _art_launch>=0 and t+1<_art_bow_ready:
+			pose="recover"
+		elif _next_weapon_phase()=="ready":
+			pose="brace"
+	var gait:=0
+	if motion and _art_moving:
+		gait=-1 if _art_stride<72 else 1
+	var area:Rect2=m.arena_clip
+	var bolt:Array=[]
+	if m.has("shot") and area.grow(0.01).has_point(m.shot):
+		bolt=Art.arrow(m.shot,m.shot_dir,area)
+	return {"pose":pose,"facing":facing,"gait":gait,
+		"hero":Art.hero(m.hero,facing,pose,gait,area),"arrow":bolt}
+
 func _draw_inside(a:Vector2,b:Vector2,area:Rect2,color:Color,width:float)->void:
 	var line:=_clip_segment(a,b,area)
 	if line.size()==2 and not line[0].is_equal_approx(line[1]):draw_line(line[0],line[1],color,width)
@@ -253,6 +325,9 @@ func _draw()->void:
 	var m:=visible_marks()
 	var area:Rect2=m.arena_clip
 	draw_rect(area,FLOOR)
+	var pixels:=pixel_marks(m)
+	# Paint under the actual warning and board edge, never at the expense of those cues.
+	for op:Array in pixels.hero:draw_rect(op[0],op[1])
 	var z:=C.hazard(body)
 	if not z.is_empty():
 		var at:=_world(Vector2i(z.x,z.y))
@@ -272,16 +347,9 @@ func _draw()->void:
 	if area.grow(0.01).has_point(m.enemy):draw_circle(m.enemy,10,TARGET)
 	if not m.hero.is_equal_approx(m.aim_to):draw_line(m.hero,m.aim_to,PLAYER,2)
 	if not m.aim_clipped and area.grow(-3).has_point(m.aim_to):draw_circle(m.aim_to,3,PLAYER)
-	draw_circle(m.hero,8,PLAYER)
-	if m.has("shot") and area.grow(0.01).has_point(m.shot):
-		_draw_inside(m.shot-m.shot_dir*9,m.shot+m.shot_dir*5,area,SHOT,3)
-		if area.grow(-4).has_point(m.shot):draw_circle(m.shot,4,SHOT)
+	for op:Array in pixels.arrow:draw_rect(op[0],op[1])
 	_word(Vector2(24,32),"СЛЕДОПЫТ  /  ВЫСТРЕЛ НА ХОДУ",22,WHITE)
 	_word(Vector2(24,62),"Здоровье: %d  ·  Элитный противник: %d  ·  Кадр: %d"%[body.hp,body.enemy_hp,body.tick],16,WHITE)
-	var status:="Стрела в полёте" if m.has("shot") else ("Оружие готово" if body.tick+1>=body.light_ready else "Восстановление оружия")
-	if not _begun:status="Enter / A: начать тренировку"
-	elif not _focused:status="Пауза  ·  отпусти кнопки и стики"
-	elif body.outcome!="running":status="Тренировка окончена  ·  R / Start: заново"
-	_word(Vector2(24,size.y-65),status,17,SHOT)
+	_word(Vector2(24,size.y-65),weapon_caption(),17,SHOT)
 	_word(Vector2(24,size.y-39),"WASD / левый стик: шаг    ·    Стрелки / правый стик: прицел",15,WHITE)
 	_word(Vector2(24,size.y-16),"E / Y: выстрел   ·   F / A: удар   ·   Space / B: рывок   ·   R / Start: заново   ·   Esc / Back: выйти",13,WHITE)

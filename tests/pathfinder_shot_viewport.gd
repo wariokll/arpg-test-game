@@ -82,6 +82,19 @@ func tree(path:String,depth:=0)->Dictionary:
 		out[name+"/"]=tree(path.path_join(name),depth+1)
 	return out
 
+func art_inside(ops:Array,area:Rect2)->bool:
+	for op:Array in ops:
+		var r:Rect2=op[0]
+		if not r.has_area() or not area.grow(0.001).encloses(r):return false
+	return true
+
+func projectile_within_tip(ops:Array,at:Vector2,dir:Vector2)->bool:
+	for op:Array in ops:
+		var r:Rect2=op[0]
+		for pt:Vector2 in [r.position,Vector2(r.end.x,r.position.y),Vector2(r.position.x,r.end.y),r.end]:
+			if (pt-at).dot(dir)>1.415:return false
+	return true
+
 func keyboard_route(room:Control)->bool:
 	joy_pair(JOY_BUTTON_A,2)
 	if not ck(not room.advance_tick(),"foreign pad cannot start keyboard room"):return false
@@ -90,6 +103,9 @@ func keyboard_route(room:Control)->bool:
 	if not ck(not room.advance_tick(),"held/echo confirm starts no tick"):return false
 	key(KEY_ENTER,false)
 	if not roll(room,20):return false
+	var still:Dictionary=room.pixel_marks(room.visible_marks())
+	if not ck(still.pose=="brace" and still.gait==0 and not still.hero.is_empty() and still.arrow.is_empty(),
+		"ready bow stance is readable without indicating an unconfirmed projectile"):return false
 	key(KEY_A,true)
 	key(KEY_RIGHT,true)
 	key(KEY_E,true)
@@ -100,6 +116,13 @@ func keyboard_route(room:Control)->bool:
 		and birth.aim_world==Vector2i.RIGHT and birth.shot_world==Vector2i(-24,0)
 		and birth.hero==birth.shot and birth.aim_to.x>birth.hero.x,
 		"keyboard moves left while aiming and drawing right, then draws a real launch"):return false
+	var birth_art:Dictionary=room.pixel_marks(birth)
+	var static_art:Dictionary=room.pixel_marks(birth,false)
+	if not ck(birth_art.pose=="release" and birth_art.facing==Vector2i.RIGHT and birth_art.gait!=0
+			and static_art.gait==0 and static_art.hero!=birth_art.hero and static_art.pose==birth_art.pose
+			and static_art.arrow==birth_art.arrow and not birth_art.arrow.is_empty()
+			and projectile_within_tip(birth_art.arrow,birth.shot,birth.shot_dir),
+		"launch chooses the release cel; static art drops only decorative foot motion"):return false
 	await process_frame
 	key(KEY_E,false)
 	key(KEY_RIGHT,false)
@@ -109,12 +132,21 @@ func keyboard_route(room:Control)->bool:
 	if not ck(flying.aim_world==Vector2i.UP and flying.aim_to.y<flying.hero.y
 		and flying.shot_world==Vector2i(48,0) and flying.shot.x>flying.hero.x and flying.shot_dir==Vector2.RIGHT,
 		"drawn aim follows the new direction, while the actual drawn projectile stays on its launch line"):return false
+	var held_release:Dictionary=room.pixel_marks(flying)
+	if not ck(held_release.pose=="release" and held_release.facing==Vector2i.RIGHT
+			and projectile_within_tip(held_release.arrow,flying.shot,Vector2.RIGHT),
+		"visual follow-through holds the actual release direction while player aim already moved"):return false
 	await process_frame
-	if not roll(room,4):return false
+	if not roll(room,1):return false
+	var recover:Dictionary=room.pixel_marks(room.visible_marks())
+	if not ck(recover.pose=="recover" and recover.facing==Vector2i.UP and recover.hero!=held_release.hero,
+		"bow lowers during the accepted weapon recovery; no extra windup was added"):return false
+	if not roll(room,3):return false
 	key(KEY_A,false)
 	key(KEY_UP,false)
 	return ck(hits(room,"pathfinder_shot")==[26] and room.lab_state().body.hp==12
-		and not room.visible_marks().has("shot"),"keyboard shot really hits at t26 and the marker disappears") and replay_ok(room,"keyboard moving shot")
+		and not room.visible_marks().has("shot") and room.pixel_marks(room.visible_marks()).arrow.is_empty(),
+		"keyboard shot really hits at t26 and the pixel arrow disappears") and replay_ok(room,"keyboard moving shot")
 
 func pad_route(room:Control)->bool:
 	key_pair(KEY_R)
@@ -131,8 +163,10 @@ func pad_route(room:Control)->bool:
 	if not roll(room,6):return false
 	if not ck(hits(room,"pathfinder_shot")==[26] and room.lab_state().body.x==-144 and room.lab_state().body.hp==12,
 		"bound pad steers, aims and fires Y at the same actual enemy"):return false
+	var art_before_blur:Dictionary=room.pixel_marks(room.visible_marks())
 	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
-	if not ck(not room.advance_tick() and room.accepted_frames().size()==26,"blur freezes the actor and replay clock"):return false
+	if not ck(not room.advance_tick() and room.accepted_frames().size()==26
+			and room.pixel_marks(room.visible_marks())==art_before_blur,"blur freezes the actor, artwork and replay clock"):return false
 	joy(JOY_BUTTON_Y,false,3)
 	axis(JOY_AXIS_LEFT_X,0.0,3)
 	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
@@ -141,7 +175,9 @@ func pad_route(room:Control)->bool:
 	if not roll(room,11):return false
 	var last:Dictionary=room.accepted_frames().back()
 	var launches:Array=room.accepted_events().filter(func(e:Dictionary)->bool: return e.kind=="launch" and e.skill_id=="pathfinder_shot")
-	if not ck(not last.shoot and last.move_x==0 and room.lab_state().body.x==-144 and launches.size()==1,
+	var late_art:Dictionary=room.pixel_marks(room.visible_marks())
+	if not ck(not last.shoot and last.move_x==0 and room.lab_state().body.x==-144 and launches.size()==1
+			and late_art.pose=="brace" and late_art.arrow.is_empty(),
 		"no phantom shot after recovery or stale axis after focus restoration"):return false
 	joy(JOY_BUTTON_Y,false)
 	axis(JOY_AXIS_LEFT_X,0.0)
@@ -155,8 +191,10 @@ func pad_route(room:Control)->bool:
 	joy(JOY_BUTTON_START,false,3)
 	if not ck(room.accepted_frames().size()==38,"foreign pad cannot reset"):return false
 	joy(JOY_BUTTON_START,false)
+	var fresh_art:Dictionary=room.pixel_marks(room.visible_marks())
 	return ck(room.accepted_frames().is_empty() and room.accepted_events().is_empty() and room.lab_state()==Lab.start()
-		and not room.advance_tick(),"own reset returns the exact fresh t0 domain with no in-flight state")
+		and fresh_art.pose=="carry" and fresh_art.gait==0 and fresh_art.arrow.is_empty()
+		and not room.advance_tick(),"own reset clears all effect cels and returns to the exact fresh t0 domain")
 
 func normal_route(room:Control)->bool:
 	joy_pair(JOY_BUTTON_A)
@@ -251,6 +289,89 @@ func radial_pairs(room:Control)->bool:
 	ok=ck(last_motion(room)==Vector2i(1,-1) and last_aim(room)==Vector2i(1,-1),"second blur and full neutral while away rebases both sticks cleanly") and ok
 	return replay_ok(room,"paired radial focus samples") and ok
 
+func dash_weapon_route(room:Control,block_tick:int)->bool:
+	key_pair(KEY_ENTER)
+	key_pair(KEY_SPACE)
+	if not roll(room,1):return false
+	var body:Dictionary=room.lab_state().body
+	var pose:Dictionary=room.pixel_marks(room.visible_marks())
+	if not ck(body.tick==1 and body.light_ready<=2 and body.dash_until==4 and pose.pose=="carry"
+			and pose.arrow.is_empty() and room.weapon_caption()=="Рывок  ·  оружие недоступно",
+		"actual Dash locks the next weapon frame without a false brace"):return false
+	if block_tick==3 and not roll(room,1):return false
+	key_pair(KEY_E)
+	if not roll(room,1):return false
+	var event:Dictionary=room.accepted_events().back()
+	pose=room.pixel_marks(room.visible_marks())
+	if not ck(event.kind=="blocked" and event.effect_id=="weapon_busy" and event.skill_id=="pathfinder_shot"
+			and event.tick==block_tick and pose.pose=="carry" and pose.arrow.is_empty()
+			and room.weapon_caption()==("Рывок  ·  оружие недоступно" if block_tick==2 else "Выстрел: нужен новый нажим"),
+		"blocked real E must not paint a release or a false immediate retry"):return false
+	if not roll(room,1):return false
+	body=room.lab_state().body
+	pose=room.pixel_marks(room.visible_marks())
+	if not ck(body.tick==block_tick+1 and body.tick+1>=body.dash_until and not room.lab_state().shoot_held
+			and pose.pose=="brace" and pose.arrow.is_empty() and room.weapon_caption()=="Оружие готово",
+		"neutral frame and the exclusive Dash boundary restore readiness"):return false
+	key_pair(KEY_E)
+	if not roll(room,1):return false
+	event=room.accepted_events().back()
+	pose=room.pixel_marks(room.visible_marks())
+	return ck(event.kind=="launch" and event.skill_id=="pathfinder_shot" and event.tick==block_tick+2
+		and pose.pose=="release" and not pose.arrow.is_empty() and room.weapon_caption()=="Стрела в полёте",
+		"first fresh post-Dash E truly launches without changing Lab timing") and replay_ok(room,"Dash weapon readiness")
+
+func final_weapon_route(room:Control)->bool:
+	key_pair(KEY_ENTER)
+	var held:Key=KEY_NONE
+	# Legal survival input, not a manufactured late snapshot. During each
+	# committed warning, walk across its narrow horizontal extent.
+	for t:int in range(1,C.MAX_TICK):
+		var body:Dictionary=room.lab_state().body
+		var desired:Key=KEY_NONE
+		if t>=C.MAX_TICK-20:
+			desired=KEY_D # The actual close-range Light comparison at the end.
+		elif body.phase=="warning":
+			var target_x:=144 if body.strike_x==0 else 0
+			if body.x<target_x:desired=KEY_D
+			elif body.x>target_x:desired=KEY_A
+		if held!=desired:
+			if held!=KEY_NONE:key(held,false)
+			if desired!=KEY_NONE:key(desired,true)
+			held=desired
+		if not room.advance_tick():return ck(false,"accepted terminal-prefix input t=%d"%t)
+		if t==C.MAX_TICK-2:
+			var allowed:Dictionary=room.accepted_frames().back().duplicate()
+			allowed.tick+=1
+			allowed.shoot=true
+			var release:=Lab.step(room.lab_state(),allowed)
+			if not ck(room.weapon_caption()=="Оружие готово" and room.pixel_marks(room.visible_marks()).pose=="brace"
+					and release.ok and release.events.any(func(e:Dictionary)->bool: return e.kind=="launch" and e.tick==C.MAX_TICK-1),
+				"last legal bow frame remains available; tested on a detached fork"):return false
+	if held!=KEY_NONE:key(held,false)
+	var before:Dictionary=room.lab_state()
+	if not ck(before.body.tick==C.MAX_TICK-1 and before.body.hp==12 and before.body.outcome=="running"
+			and Vector2i(before.body.x,before.body.enemy_x)==Vector2i(480,648)
+			and room.pixel_marks(room.visible_marks()).pose=="carry"
+			and room.weapon_caption()=="Последний такт  ·  новый выстрел недоступен",
+		"living penultimate viewport frame no longer promises a fresh arrow"):return false
+	var light_frame:Dictionary=room.accepted_frames().back().duplicate()
+	light_frame.tick=C.MAX_TICK
+	light_frame.move_x=0
+	light_frame.action_bits=C.LIGHT
+	var light:=Lab.step(before,light_frame)
+	if not ck(light.ok and light.state.body.outcome=="draw" and light.state.body.hp==12
+			and light.state.body.enemy_hp==before.body.enemy_hp-1
+			and light.events.any(func(e:Dictionary)->bool: return e.kind=="damage" and e.skill_id=="light" and e.tick==C.MAX_TICK),
+		"ordinary Light still lands before the terminal on the exact same accepted state"):return false
+	key_pair(KEY_E)
+	if not roll(room,1):return false
+	return ck(room.accepted_frames().back().shoot and room.lab_state().body.tick==C.MAX_TICK
+		and room.lab_state().body.outcome=="draw" and room.lab_state().body.hp==12
+		and room.lab_state().body.enemy_hp==before.body.enemy_hp and room.pixel_marks(room.visible_marks()).arrow.is_empty()
+		and not room.accepted_events().any(func(e:Dictionary)->bool: return e.kind=="launch" and e.skill_id=="pathfinder_shot"),
+		"real E on the Core terminal frame cannot launch or display a projectile") and replay_ok(room,"actual final-tick survival tape")
+
 func boundary_route(room:Control)->bool:
 	key_pair(KEY_ENTER)
 	var at_center:Dictionary=room.visible_marks()
@@ -279,6 +400,13 @@ func boundary_route(room:Control)->bool:
 		"actual right boundary is drawn at the projection of C.LIMIT, not the viewport frame") and ok
 	ok=ck(is_equal_approx(m.aim_to.x,edge) and is_equal_approx(m.aim_to.y-m.hero.y,edge-m.hero.x),
 		"diagonal aim stops at the actual wall, with no phantom off-arena direction marker") and ok
+	var art:Dictionary=room.pixel_marks(m)
+	var unclipped:Dictionary=m.duplicate(true)
+	var area:Rect2=m.arena_clip
+	unclipped.arena_clip=area.grow(64)
+	ok=ck(not art.hero.is_empty() and not art.arrow.is_empty() and art_inside(art.hero,area)
+		and art_inside(art.arrow,area) and projectile_within_tip(art.arrow,m.shot,m.shot_dir)
+		and art.hero!=room.pixel_marks(unclipped).hero,"pixel cels really clip at the projected physical edge") and ok
 	await process_frame
 	if not roll(room,1):return false
 	key(KEY_W,false)
@@ -331,8 +459,24 @@ func _test()->void:
 	await process_frame
 	var edge_ok:=await boundary_route(boundary)
 	boundary.free()
+	var dash_ok:=true
+	for block_tick:int in [2,3]:
+		var dash:=new_room()
+		if not ck(dash!=null,"mount the separate Dash weapon viewport"):
+			quit(1)
+			return
+		await process_frame
+		dash_ok=dash_weapon_route(dash,block_tick) and dash_ok
+		dash.free()
+	var final_room:=new_room()
+	if not ck(final_room!=null,"mount the separate final weapon viewport"):
+		quit(1)
+		return
+	await process_frame
+	var final_ok:=final_weapon_route(final_room)
+	final_room.free()
 	ck(tree(user)==before and not before.has("unsafe"),"no file in fresh app-data created or changed by movement, reset or exit")
-	good=good and focus_ok and edge_ok
+	good=good and focus_ok and edge_ok and dash_ok and final_ok
 	if good and bad==0:
 		print("PATHFINDER ROOM VIEWPORT checks=%d failures=0 keyboard_shot=26 pad_shot=26 pad_light=38 replay=true no_files=true"%checks)
 	else:
