@@ -59,6 +59,7 @@ func _layout() -> void:
 	arena = _make_arena()
 	if get_meta("campaign_player_notch",false):arena.set_meta("campaign_player_notch",true)
 	if get_meta("campaign_breach_dressing",false):arena.set_meta("campaign_breach_dressing",true)
+	if get_meta("campaign_heart_anticipation",false):arena.set_meta("campaign_heart_anticipation",true)
 	hud.build(self, arena)
 	player_hp = hud.player_bar
 	player_hp.max_value = 12

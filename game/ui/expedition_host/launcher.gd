@@ -196,6 +196,7 @@ func _make_duel(ticket:Dictionary)->Control:
 	if server_ward_study and server_profile_id==CAMPAIGN_ID and ticket.get("node")=="breach" and ticket.get("encounter")=="quarry_boss":
 		view.set_meta("campaign_player_notch",true)
 		view.set_meta("campaign_breach_dressing",true)
+		view.set_meta("campaign_heart_anticipation",true)
 	return view
 
 func _open_profile(dir: String) -> Dictionary:

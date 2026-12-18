@@ -4,6 +4,7 @@ const C := preload("res://core/combat/fixture_combat.gd")
 const F := preload("res://art/quarry/footprint.gd")
 const Animator := preload("res://art/pixel_quarry/animator.gd")
 const WardGlyph:=preload("res://art/pixel_quarry/trail_ward_cues/presentation.gd")
+const HeartShutter:=preload("res://ui/duel/heart_shutter.gd")
 const SignatureView := preload("res://ui/duel/signature_view.gd")
 const FAN_COLD := Color("#91bfc2")
 const FAN_LIVE := Color("#80e5de")
@@ -344,6 +345,23 @@ func _mine_ops() -> Array:
 		ops.append(F.line_cmd(PackedVector2Array([p-Vector2(4,0),p+Vector2(4,0)]),MINE,1.6))
 	return ops
 
+## Pure presentation of an already accepted Phase-I disk warning, including
+## a resumed one. Ticks, tells, poses outside the shutter and Reduced stay base.
+func _campaign_shutter_pose()->String:
+	if not get_meta("campaign_heart_anticipation",false) or _reduced_effects or snapshot.outcome!="running":
+		return ""
+	var zone:=C.hazard(snapshot)
+	var age:int=snapshot.tick-snapshot.warn_tick
+	if zone.get("shape")!="disk" or zone.get("from_tick",-1)-snapshot.warn_tick!=18 or zone.get("until_tick",-1)-zone.get("from_tick",-1)!=3 or age<6 or age>=18:
+		return ""
+	var late:=age>=12
+	var key:="heart_phase1_shutter_b" if late else "heart_phase1_shutter_a"
+	if not _actors.has(key):
+		var cel:=HeartShutter.make(late)
+		if cel==null:return ""
+		_actors[key]=cel
+	return key
+
 func _actor_ops(p: Vector2, enemy: bool) -> Array:
 	var ops: Array = []
 	if not enemy and (snapshot.tick < snapshot.riposte_until or snapshot.tick < snapshot.guard_until):
@@ -362,6 +380,9 @@ func _actor_ops(p: Vector2, enemy: bool) -> Array:
 	var alive: bool = snapshot.enemy_hp > 0 if enemy else snapshot.hp > 0
 	var pose := animator.frame(snapshot,enemy)
 	var posed_key := key+"_"+pose
+	if art_enabled and enemy and alive and key=="heart_phase1" and pose=="windup":
+		var shutter:=_campaign_shutter_pose()
+		if not shutter.is_empty():posed_key=shutter
 	if _ordinary_elite_visual and not _reduced_effects and enemy and alive and key=="elite" and pose=="windup" \
 			and snapshot.get("outcome")=="running":
 		var danger:=C.hazard(snapshot)
