@@ -144,3 +144,16 @@ grep -Eq '^SPILLWAY_PROBE checks=[1-9][0-9]* failures=0$' "$run/spillway-rules.l
 "$godot" --headless --path "$root/game" --script res://training/spillway_probe/launch.gd -- --check 2>&1 | tee "$run/spillway-input.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/spillway-input.log"; then exit 1; fi
 grep -Eq '^SPILLWAY_PLAYABLE checks=[1-9][0-9]* failures=0 keyboard=39 pad=56$' "$run/spillway-input.log"
+
+spillway_home="$(mktemp -d "$run/arpg-spillway-ordinary.XXXXXXXX")"
+mkdir -p "$spillway_home"/{home,appdata,config,cache,tmp}
+(
+  export ARPG_CAMP_SPILLWAY_ROOT="$spillway_home" HOME="$spillway_home/home" \
+    XDG_DATA_HOME="$spillway_home/appdata" XDG_CONFIG_HOME="$spillway_home/config" \
+    XDG_CACHE_HOME="$spillway_home/cache" TMPDIR="$spillway_home/tmp"
+  timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" --quit-after 600 \
+    --script "$root/tests/camp_spillway_ordinary.gd" -- "$spillway_home"
+) 2>&1 | tee "$run/camp-spillway-ordinary.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/camp-spillway-ordinary.log"; then exit 1; fi
+grep -Eq '^CAMP SPILLWAY ORDINARY checks=[1-9][0-9]* failures=0$' "$run/camp-spillway-ordinary.log"
+

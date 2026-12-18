@@ -68,6 +68,21 @@ Probe import @('--headless','--path',$game,'--editor','--import','--quit')
 Probe quiet-excavation @('--headless','--path',$game,'--script','res://training/quiet_excavation/launch.gd','--','--check') '^QUIET PLAYABLE [1-9][0-9]* 0 paid=6 lift=9$'
 Probe spillway-rules @('--headless','--path',$game,'--script','res://training/spillway_probe/check.gd') '^SPILLWAY_PROBE checks=[1-9][0-9]* failures=0$'
 Probe spillway-input @('--headless','--path',$game,'--script','res://training/spillway_probe/launch.gd','--','--check') '^SPILLWAY_PLAYABLE checks=[1-9][0-9]* failures=0 keyboard=39 pad=56$'
+
+$spillRun = (New-Item -ItemType Directory -Path (Join-Path $Scratch ('arpg-spillway-ordinary.' + [Guid]::NewGuid().ToString('N')))).FullName.Replace('\','/')
+$previousEnv = $childEnv
+try {
+    $childEnv = $childEnv.Clone()
+    $childEnv.ARPG_CAMP_SPILLWAY_ROOT = $spillRun
+    $childEnv.HOME = "$spillRun/home"; $childEnv.USERPROFILE = "$spillRun/home"
+    $childEnv.APPDATA = "$spillRun/appdata"; $childEnv.XDG_DATA_HOME = "$spillRun/appdata"
+    $childEnv.LOCALAPPDATA = "$spillRun/local"
+    $childEnv.XDG_CONFIG_HOME = "$spillRun/config"; $childEnv.XDG_CACHE_HOME = "$spillRun/cache"
+    $childEnv.TEMP = "$spillRun/tmp"; $childEnv.TMP = "$spillRun/tmp"; $childEnv.TMPDIR = "$spillRun/tmp"
+    foreach ($sub in 'home','appdata','local','config','cache','tmp') { $null = [IO.Directory]::CreateDirectory((Join-Path $spillRun $sub)) }
+    Probe camp-spillway-ordinary @('--headless','--path',$game,'--quit-after','600','--script',(Join-Path $repo 'tests/camp_spillway_ordinary.gd'),'--',$spillRun) '^CAMP SPILLWAY ORDINARY checks=[1-9][0-9]* failures=0$'
+} finally { $childEnv = $previousEnv }
+
 foreach ($mode in 'raw','pack') {
     if ($mode -eq 'raw') {
         $project = @('--headless','--path',$game)
