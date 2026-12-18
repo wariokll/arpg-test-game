@@ -191,6 +191,12 @@ func _make_desk() -> Control:
 		view.set_meta("campaign_heart_trophy",true)
 	return view
 
+func _make_duel(ticket:Dictionary)->Control:
+	var view:=super._make_duel(ticket)
+	if server_ward_study and server_profile_id==CAMPAIGN_ID and ticket.get("node")=="breach" and ticket.get("encounter")=="quarry_boss":
+		view.set_meta("campaign_player_notch",true)
+	return view
+
 func _open_profile(dir: String) -> Dictionary:
 	if _mount_mode=="continue_campaign":
 		# No mkdir or recovery before the locked committed-only admission.

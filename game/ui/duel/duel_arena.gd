@@ -39,7 +39,7 @@ const ASSETS := {
 	"hurt_2": preload("res://art/pixel_quarry/hurt_2.png"),
 }
 var _actors: Dictionary = {}
-var _trail_occluder_images:Dictionary={}
+var _actor_mask_images:Dictionary={}
 var animator := Animator.new()
 var snapshot := {}
 var _pulse := {}
@@ -441,11 +441,11 @@ func _trail_tucked_sole_ops(marks:Array,signals:Array,arrows:Array)->Array:
 		if actor.has("src") or actor.has("flip_h") or actor.has("flip_v") or actor.has("transpose") or actor.get("color",Color.WHITE).a!=1.0:
 			return []
 		var k:String=actor.key
-		if not _trail_occluder_images.has(k):
+		if not _actor_mask_images.has(k):
 			var tex:=pixel_texture(k)
 			if tex==null:return []
-			_trail_occluder_images[k]=tex.get_image()
-		var img:Image=_trail_occluder_images[k]
+			_actor_mask_images[k]=tex.get_image()
+		var img:Image=_actor_mask_images[k]
 		if img==null or img.is_empty():return []
 		var rect:Rect2=actor.rect
 		if rect.size.x<=0 or rect.size.y<=0:return []
@@ -478,6 +478,88 @@ func _trail_tucked_sole_ops(marks:Array,signals:Array,arrows:Array)->Array:
 				lo=hi
 	return ops
 
+func _notch_sprite_mask(ops:Array)->Dictionary:
+	for op:Dictionary in ops:
+		if op.get("type")!="sprite":continue
+		if op.has("src") or op.has("flip_h") or op.has("flip_v") or op.has("transpose") or op.get("color",Color.WHITE).a!=1.0:
+			return {}
+		var rect:Rect2=op.rect
+		if rect.size.x<=0 or rect.size.y<=0:return {}
+		var key:String=op.key
+		if not _actor_mask_images.has(key):
+			var tex:=pixel_texture(key)
+			if tex==null:return {}
+			_actor_mask_images[key]=tex.get_image()
+		var img:Image=_actor_mask_images[key]
+		if img==null or img.is_empty():return {}
+		return {"rect":rect,"image":img}
+	return {}
+
+func _notch_alpha(mask:Dictionary,p:Vector2)->float:
+	var rect:Rect2=mask.rect
+	if not rect.has_point(p):return 0.0
+	var img:Image=mask.image
+	var uv:=Vector2i(((p-rect.position)/rect.size*Vector2(img.get_size())).floor())
+	return img.get_pixelv(uv).a if Rect2i(Vector2i.ZERO,img.get_size()).has_point(uv) else 0.0
+
+## An existing hidden foot reference can get one quiet recovery tab. It is
+## an open stamp on bare floor, not another target, ray, dodge or hit signal.
+func _occluded_player_notch(p:Vector2,e:Vector2,hero:Array,foe:Array,rim:Array,arrows:Array,ground:Array)->Array:
+	if not get_meta("campaign_player_notch",false) or not art_enabled or snapshot.outcome!="running" or snapshot.phase!="active" or p.y>e.y:
+		return []
+	var player_mask:=_notch_sprite_mask(hero)
+	var enemy_mask:=_notch_sprite_mask(foe)
+	if player_mask.is_empty() or enemy_mask.is_empty():return []
+	var hidden:=0
+	for x in range(-3,4):
+		if _notch_alpha(enemy_mask,p+Vector2(x,0))>0.5:hidden+=1
+	if hidden<5:return []
+
+	var away:float=-1.0 if e.x>=p.x else 1.0
+	var root:=p.round()
+	var bounds:=Rect2(root+Vector2(-20 if away<0 else 9,8),Vector2(12,8))
+	if not Rect2(Vector2.ZERO,size).encloses(bounds):return []
+	# A conservative exclusion of all old stroke widths and filled danger.
+	for cmd:Dictionary in rim+arrows+hero+foe+ground:
+		if cmd.get("type")=="line":
+			var pts:PackedVector2Array=cmd.points
+			for i in range(pts.size()-1):
+				var a:=pts[i]
+				var b:=pts[i+1]
+				var margin:float=cmd.width*0.65+1.5
+				if bounds.intersects(Rect2(a.min(b),(b-a).abs()).grow(margin)):return []
+	for cmd:Dictionary in rim+ground:
+		if cmd.has("rect") and bounds.intersects(cmd.rect):return []
+		if cmd.get("type")!="fill":continue
+		var poly:PackedVector2Array=cmd.points
+		for i in poly.size():
+			var a:=poly[i]
+			var b:=poly[(i+1)%poly.size()]
+			if bounds.intersects(Rect2(a.min(b),(b-a).abs()).grow(0.75)):return []
+		for point:Vector2 in [bounds.position,bounds.position+Vector2(bounds.size.x,0),bounds.end,bounds.position+Vector2(0,bounds.size.y)]:
+			if Geometry2D.is_point_in_polygon(point,cmd.points):return []
+
+	var pattern:=["##....","#c....","#ccCC#",".#####"]
+	var colors:Dictionary={"#":Color("#172125"),"c":Color("#5da99e"),"C":Color("#e1f4ef")}
+	var ops:Array=[]
+	for y in pattern.size():
+		var row:String=pattern[y]
+		for x in row.length():
+			var key:String=row[x]
+			if not colors.has(key):continue
+			var u:=x if away<0 else 5-x
+			var a:=bounds.position+Vector2(u,y)*2.0
+			for j in 2:
+				for i in 2:
+					var sample:=a+Vector2(i+0.5,j+0.5)
+					if _notch_alpha(player_mask,sample)>0.0 or _notch_alpha(enemy_mask,sample)>0.0:return []
+			var b:=a+Vector2(2,2)
+			var op:=_fill(PackedVector2Array([a,Vector2(b.x,a.y),b,Vector2(a.x,b.y)]),colors[key])
+			op["campaign_player_notch"]=true
+			ops.append(op)
+	return ops
+
+
 func _draw_extra_op(op:Dictionary)->void:
 	if op.type in ["live_ward_study_glyph","live_trail_study_glyph"]:WardGlyph.paint(self,[op])
 
@@ -492,13 +574,15 @@ func art_commands() -> Array:
 	ops.append_array(_field_ops())
 	ops.append_array(_set_ops())
 	var fan_rim := []
-	for op: Dictionary in _mine_ops():
+	var mine_ops:=_mine_ops()
+	for op: Dictionary in mine_ops:
 		if op.get("signature_visual") == "fan_rim":
 			fan_rim.append(op)
 		else:
 			ops.append(op)
 	var player := screen_point(Vector2(snapshot.x,snapshot.y))
-	ops.append_array(_travel_ops(player))
+	var travel_ops:=_travel_ops(player)
+	ops.append_array(travel_ops)
 	var danger := threat_view()
 	var signal_ops: Array = []
 	if not danger.is_empty():
@@ -506,18 +590,22 @@ func art_commands() -> Array:
 		points.remove_at(points.size()-1) # F adds closure; the exact projection supplies the corners.
 		signal_ops = F.commands(points,F.Phase.WINDUP if danger.mode=="warning" else F.Phase.ACTIVE)
 	var lunge_ops := _lunge_marker(danger.zone) if not danger.is_empty() else []
-	ops.append_array(_below_enemy_signals(signal_ops,lunge_ops))
+	var ground_skill:=_below_enemy_signals(signal_ops,lunge_ops)
+	ops.append_array(ground_skill)
 	if not signal_ops.is_empty():
 		ops.append(signal_ops[0])
 		if danger.mode=="active":
 			ops.append_array(signal_ops.slice(3)) # Hatching stays on the ground.
 	var enemy := screen_point(Vector2(snapshot.enemy_x,snapshot.enemy_y))
+	var hero:=_actor_ops(player,false)
+	var foe:=_actor_ops(enemy,true)
 	if player.y <= enemy.y:
-		ops.append_array(_actor_ops(player,false))
-		ops.append_array(_actor_ops(enemy,true))
+		ops.append_array(hero)
+		ops.append_array(foe)
 	else:
-		ops.append_array(_actor_ops(enemy,true))
-		ops.append_array(_actor_ops(player,false))
+		ops.append_array(foe)
+		ops.append_array(hero)
+	ops.append_array(_occluded_player_notch(player,enemy,hero,foe,signal_ops,lunge_ops,mine_ops+ground_skill+travel_ops))
 	ops.append_array(_impact_ops())
 	# Keep silhouettes from masking the lobe boundary. Enemy warnings still
 	# receive the final rim layer and therefore the higher visual priority.
