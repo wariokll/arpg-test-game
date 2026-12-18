@@ -891,6 +891,11 @@ func fresh_attempt(room:Control,unchanged_ticket:Dictionary,slot:String,disk:Dic
 		and host.session.crossing_ticket()==unchanged_ticket and manifest(slot)==disk, \
 		"retry shows the same seated arena at t0 with an empty tape and no persistence; another Start is required")
 
+func failed_unchanged(room:Control,unchanged_ticket:Dictionary,slot:String,disk:Dictionary,dead:Dictionary,tape:Array)->bool:
+	return room.paint_state()==dead and room.accepted_frames()==tape and is_instance_valid(room._failure_panel) \
+		and host._crossing==room and host.session.crossing_ticket()==unchanged_ticket \
+		and host._crossing_reply.is_empty() and manifest(slot)==disk
+
 func failed_attempts(slot:String)->bool:
 	var disk:=manifest(slot)
 	var room:=await open_race_room()
@@ -909,12 +914,39 @@ func failed_attempts(slot:String)->bool:
 	joy(JOY_BUTTON_A,false,ECHO_SEAT)
 	if not check(room.paint_state().tick==61 and root.gui_get_focus_owner()==room._failure_retry \
 		and manifest(slot)==disk,"alien pad and a held A cannot choose Retry, Back, or move focus"):return false
+	var dead_pad:Dictionary=room.paint_state().duplicate(true)
+	var tape_pad:Array=room.accepted_frames()
+	joy(JOY_BUTTON_A,true,ECHO_SEAT)
+	joy_pair(JOY_BUTTON_DPAD_DOWN,ECHO_SEAT)
+	var pad_left:bool=root.gui_get_focus_owner()==room._failure_route
+	joy_pair(JOY_BUTTON_DPAD_UP,ECHO_SEAT)
+	var pad_returned:bool=root.gui_get_focus_owner()==room._failure_retry
+	joy(JOY_BUTTON_A,true,ECHO_SEAT) # Still physically held, never a new owner.
+	joy(JOY_BUTTON_A,false,ECHO_SEAT)
+	check(pad_left and pad_returned and failed_unchanged(room,t,slot,disk,dead_pad,tape_pad),
+		"stale A release after real Retry -> Route -> Retry keeps exact t61 tape and disk")
+	if room.paint_state().tick==0:
+		if not sink_in_water(room,true,false):return false
+		await wait_ui()
 	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
 	if not fresh_attempt(room,t,slot,disk):return false
 
 	if not sink_in_water(room,false,false):return false
 	await wait_ui()
 	var retry:Button=room._failure_retry
+	var dead:Dictionary=room.paint_state().duplicate(true)
+	var tape:Array=room.accepted_frames()
+	pointer_attempt(retry,true)
+	press_key(KEY_DOWN)
+	var pointer_focus_left:bool=root.gui_get_focus_owner()==room._failure_route
+	pointer_attempt(retry,false) # pointer remains over Retry, but its focus ownership was lost
+	check(pointer_focus_left and failed_unchanged(room,t,slot,disk,dead,tape),
+		"stale mouse release on Retry after keyboard moved focus keeps exact t61 tape and disk")
+	if room.paint_state().tick==0: # Continue other controls even if the old implementation restarted.
+		if not sink_in_water(room,false,false):return false
+		await wait_ui()
+	else:press_key(KEY_UP)
+	retry=room._failure_retry
 	pointer_attempt(retry,true)
 	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
@@ -934,13 +966,47 @@ func failed_attempts(slot:String)->bool:
 	key_to_room(KEY_ENTER,false)
 	if not check(room.paint_state().tick==61 and root.gui_get_focus_owner()==room._failure_retry,
 			"keyboard held Enter spanning blur cannot choose Retry"):return false
+	var dead_key:Dictionary=room.paint_state().duplicate(true)
+	var tape_key:Array=room.accepted_frames()
+	key_to_room(KEY_ENTER,true)
+	press_key(KEY_DOWN)
+	var key_left:bool=root.gui_get_focus_owner()==room._failure_route
+	press_key(KEY_UP)
+	var key_returned:bool=root.gui_get_focus_owner()==room._failure_retry
+	key_to_room(KEY_ENTER,true) # Duplicate notification, not a new gesture.
+	key_to_room(KEY_ENTER,false)
+	check(key_left and key_returned and failed_unchanged(room,t,slot,disk,dead_key,tape_key),
+		"stale Enter release after real Retry -> Route -> Retry keeps exact t61 tape and disk")
+	if room.paint_state().tick==0:
+		if not sink_in_water(room,true,false):return false
+		await wait_ui()
 	press_key(KEY_DOWN)
 	if not check(root.gui_get_focus_owner()==room._failure_route,"real keyboard navigator focuses the actual route button"):return false
 	press_key(KEY_ENTER)
 	await wait_ui()
-	return check(not is_instance_valid(host._crossing) and host.desk.visible and focus_is(Candidate.CROSSING_ROW) \
+	if not check(failed_back_at_entry(slot,t,seq,disk),"keyboard selects the route, restoring exact committed entry without reward, damage or writes"):return false
+	for use_pad:bool in [false,true]:
+		joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+		await wait_ui()
+		room=host._crossing
+		if not check(is_instance_valid(room) and room._seat==ECHO_SEAT,"same seated crossing reopens after local failure"):return false
+		room.manual=true
+		if not sink_in_water(room,true,false):return false
+		await wait_ui()
+		if use_pad:joy(JOY_BUTTON_BACK,true,ECHO_SEAT)
+		else:key_to_room(KEY_ESCAPE,true)
+		press_key(KEY_DOWN)
+		press_key(KEY_UP)
+		if use_pad:joy(JOY_BUTTON_BACK,false,ECHO_SEAT)
+		else:key_to_room(KEY_ESCAPE,false)
+		await wait_ui()
+		if not check(failed_back_at_entry(slot,t,seq,disk),"separate Escape/Back shortcut survives focus changes pad="+str(use_pad)):return false
+	return true
+
+func failed_back_at_entry(slot:String,t:Dictionary,seq:int,disk:Dictionary)->bool:
+	return not is_instance_valid(host._crossing) and host.desk.visible and focus_is(Candidate.CROSSING_ROW) \
 		and host.session.crossing_ticket()==t and host.session._route_seq==seq and host._crossing_reply.is_empty() \
-		and manifest(slot)==disk,"keyboard selects the route, restoring exact committed entry without reward, damage or writes")
+		and manifest(slot)==disk
 
 func _run()->void:
 	var a:=OS.get_cmdline_user_args()
