@@ -161,9 +161,173 @@ func cold_trapper(slot:String,user:String)->bool:
 		and v.crossing_receipt.tape_sha==Stock.A.digest(coast_frames()) \
 		and manifest(slot)==before and no_legacy_slots(user),"cold retains exact crossing and T0 ticket, no battle, duplicate reward, or write")
 
+# The ordinary Trapper policy from tests/combat_boss.gd, applied from the
+# already-authenticated naked T0 ticket. Never treats planned frames as live input.
+func ordinary_mine_frame(s:Dictionary)->Dictionary:
+	var ax:int=signi(s.enemy_x-s.x)
+	var ay:int=signi(s.enemy_y-s.y)
+	if ax==0 and ay==0:ax=1
+	var f:Dictionary={"tick":s.tick+1,"actor_id":C.PLAYER,"move_x":0,"move_y":0,"aim_x":ax,"aim_y":ay,"action_bits":0}
+	var z:=C.hazard(s)
+	var span:=maxi(absi(s.enemy_x-s.x),absi(s.enemy_y-s.y))
+	if s.phase=="approach" and s.mine_placed<0 and span>340 and f.tick>=s.mine_ready:f.action_bits=C.PLACE
+	if s.phase in ["recover","relocate"]:
+		f.move_x=-signi(s.x)
+		f.move_y=-signi(s.y)
+	elif not z.is_empty() and C.contains(z,s.x,s.y):
+		if z.shape=="strip" and z.half_x<z.half_y:f.move_x=-1
+		else:f.move_y=1
+	return f
+
+func plan_trapper_boss(initial:Dictionary)->Array:
+	var s:=initial.duplicate(true)
+	var frames:Array=[]
+	while s.outcome=="running" and s.tick<800:
+		var frame:=ordinary_mine_frame(s)
+		var step:=C.step(s,frame)
+		if not step.ok:return []
+		frames.append(frame)
+		s=step.state
+	return frames if s.outcome=="victory" else []
+
+func tr_mount(slot:String,finished:bool)->bool:
+	var before:=manifest(slot)
+	await boot()
+	var option:=row(Candidate.WATER_ROW)
+	if not check(before.ok and option!=null and option.text.begins_with("Продолжить") \
+		and not is_instance_valid(host.desk) and manifest(slot)==before,"actual cold pilot chooser reads the closed or pending run before selecting"):return false
+	option.grab_focus()
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	await wait_ui()
+	if not check(host.session is Water and is_instance_valid(host.desk) and host.desk.visible \
+		and not is_instance_valid(host.active_duel) and manifest(slot)==before,"cold mount itself opens no arena or durable record"):return false
+	return focus_is("camp" if finished else "fight")
+
+func result_trapper(v:Dictionary, expected_item:Dictionary, cmd:Dictionary, water:Dictionary)->bool:
+	if not v.get("ok",false) or v.phase!="finished" or v.outcome!="boss_victory" or v.last_battle!="victory" \
+		or v.archetype!="trapper" or v.threat!=0 or v.seed!=5 or v.node!="breach" or v.run_id!=cmd.run_id \
+		or v.contract_wins!={cmd.run_id:"close_sluice"} or v.battle_resumable or not v.ticket.is_empty() \
+		or not v.crossing_ticket.is_empty() or v.crossing_receipt!=water or water.get("ticks")!=56 \
+		or water.get("challenge")==cmd.challenge or not v.loadout.equipped.is_empty() or v.loadout.rating!=0 \
+		or not v.pending.is_empty() or not v.wear.is_empty() or v.owned.size()!=2 or v.receipts.size()!=2 \
+		or expected_item.is_empty() or expected_item.get("drop_id")!="w1_breach":return false
+	var found:Dictionary=v.receipts[0]
+	var evac:Dictionary=v.receipts[1]
+	var id:String=expected_item.instance_id
+	var command_sha:=Stock.A.digest(cmd)
+	return found.kind=="found" and evac.kind=="evacuate" and found.run_id==v.run_id and evac.run_id==v.run_id \
+		and found.op_id=="rt_"+Stock.A.digest([Stock.A.ADAPTER,command_sha,"found"]) \
+		and evac.op_id=="rt_"+Stock.A.digest([Stock.A.ADAPTER,command_sha,"evacuate"]) \
+		and found.outcome.pending==id and evac.outcome.secured_now==[id] \
+		and evac.outcome.lost.is_empty() and evac.outcome.wear.is_empty() and v.owned.get(id)==expected_item
+
+func drive_trapper_boss(duel:Control, f:Dictionary)->bool:
+	pad_axis(JOY_AXIS_LEFT_X,f.move_x)
+	pad_axis(JOY_AXIS_LEFT_Y,f.move_y)
+	pad_axis(JOY_AXIS_RIGHT_X,f.aim_x)
+	pad_axis(JOY_AXIS_RIGHT_Y,f.aim_y)
+	if f.action_bits==C.PLACE:joy_pair(JOY_BUTTON_Y,ECHO_SEAT)
+	elif f.action_bits!=0:return false
+	return duel.advance_seconds(1.0/C.HZ)==1 and host.session._typed_equal(duel.last_frame,f)
+
+func live_trapper_boss(slot:String,user:String)->bool:
+	if not await tr_mount(slot,false):return false
+	var co:Water=host.session
+	var v:=co.view()
+	var seq:int=co._route_seq
+	var before:=manifest(slot)
+	var old_meta:=Stock.Store.load(slot.path_join("route/ledger"))
+	var expected_items:=Stock.A._drops(co._state,FixtureItems.copy_v1())
+	if not check(boss_view(v) and before.ok and old_meta.ok and expected_items.size()==1 \
+		and not v.owned.has(expected_items[0].instance_id) and no_legacy_slots(user),"fresh real naked T0 boss entry with no already granted Heart trophy"):return false
+	var ticket:Dictionary=v.ticket
+	var duel:=await mount_real_boss()
+	var initial:=C.initial_state("trapper","quarry_boss",0)
+	if not check(duel!=null and duel._frames.is_empty() and duel.snapshot==initial \
+		and co._route_seq==seq+1 and co.view().battle_resumable \
+		and disk_event(slot,seq+1)=={"kind":"battle_open","run_id":ticket.run_id,"node":"breach","challenge":ticket.challenge}, \
+		"actual arena opens authorized Trapper at exact t0, once"):return false
+	var planned:=plan_trapper_boss(initial)
+	var early_check:=C.replay("trapper",planned,"quarry_boss",0)
+	if not check(planned.size()==395 and early_check.ok and early_check.state.outcome=="victory" \
+		and early_check.state.hp==12 and early_check.state.boss_phase==1, \
+		"independent fixed ordinary mine solver is a plan, not a played tape"):return false
+	var actual:Array=[]
+	var emitted:Array[Dictionary]=[]
+	var mined:Array[int]=[]
+	var damage:=0
+	var saw_shift:=false
+	var saw_lunge:=false
+	duel.challenge_finished.connect(func(payload:Dictionary):emitted.append(payload.duplicate(true)))
+	for f:Dictionary in planned:
+		if not check(drive_trapper_boss(duel,f),"one actual accepted controller frame t%d"%f.tick):return false
+		actual.append(duel.last_frame.duplicate(true))
+		for e:Dictionary in duel.last_events:
+			if e.kind=="phase_shift":saw_shift=true
+			if e.kind=="active" and e.skill_id=="quarry_impale":saw_lunge=true
+			if e.kind=="damage" and e.source==C.MINE and e.target==C.ENEMY and e.skill_id=="mine":
+				if not check(e.amount==6 and "prearmed" in e.tags,"real ordinary mine entry, not stock damage adjustment"):return false
+				mined.append(e.tick)
+				damage+=e.amount
+		if f.tick==4:
+			var four:=manifest(slot)
+			var incomplete:Dictionary={"kind":"battle","run_id":ticket.run_id,"node":"breach","challenge":ticket.challenge,"frames":actual.duplicate(true)}
+			if not check(co.dispatch(incomplete).get("error")=="invalid_or_incomplete_replay" \
+				and co._route_seq==seq+1 and manifest(slot)==four,"four valid accepted prefix frames do not settle the boss"):return false
+	var finished:Dictionary=duel.snapshot.duplicate(true)
+	var replay:=C.replay("trapper",actual,"quarry_boss",0)
+	var cmd:=disk_event(slot,seq+2)
+	var after:=manifest(slot)
+	var settled:=co.view()
+	var final_meta:=Stock.Store.load(slot.path_join("route/ledger"))
+	var canonical:Dictionary={"kind":"battle","run_id":ticket.run_id,"node":"breach","challenge":ticket.challenge,"frames":actual}
+	if not check(saw_shift and saw_lunge and mined.size()==5 and damage==30 and framed_completion(emitted,canonical,cmd,co) \
+		and replay.ok and replay.state==finished and finished==early_check.state and finished.tick==395 and finished.hp==12 \
+		and not is_instance_valid(host.active_duel) and host.last_submission.get("ok",false) and focus_is("camp"), \
+		"actual Duel settles once after five ordinary mines, both boss phases and a real lunge, same as the cold-capable tape"):return false
+	if not check(after.ok and before.rows.keys().all(func(k):return before.rows[k]==after.rows.get(k)) \
+		and final_meta.ok and final_meta.generation==old_meta.generation+2 and final_meta.receipt==settled.receipts[1] \
+		and co._route_seq==seq+2 and result_trapper(settled,expected_items[0],cmd,v.crossing_receipt) \
+		and v.owned.keys().all(func(id):return settled.owned.get(id)==v.owned[id]) and no_legacy_slots(user), \
+		"exact open plus terminal journal, two Meta operations, one Heart item, Beacon and crossing retained"):return false
+	if not verify_boss_rows(slot,ticket,actual,finished,"victory"):return false
+	var repeat:=co.dispatch(cmd)
+	if not check(repeat.get("retry",false) and co.view()==settled and manifest(slot)==after \
+		and co._route_seq==seq+2,"exact named challenge terminal retry writes nothing or duplicates the item"):return false
+	var wal:="route/battle_progress/"+str(ticket.challenge)+".frames"
+	print("SPILLWAY TRAPPER BOSS LIVE ticks=",finished.tick," hp=",finished.hp," mine_ticks=",mined," damage=",damage, \
+		" tape_sha=",Stock.A.digest(actual)," wal_sha=",after.rows[wal]," reward=",str(expected_items[0].instance_id))
+	return true
+
+func framed_completion(emitted:Array[Dictionary], canonical:Dictionary, persisted:Dictionary, co:Water)->bool:
+	return emitted.size()==1 and co._typed_equal(emitted[0],canonical) and co._typed_equal(persisted,canonical)
+
+func cold_trapper_boss(slot:String,user:String)->bool:
+	var before:=manifest(slot)
+	if not await tr_mount(slot,true):return false
+	var co:Water=host.session
+	var v:=co.view()
+	var seq:int=co._route_seq
+	var cmd:=disk_event(slot,seq)
+	var opened:=disk_event(slot,seq-1)
+	var expected:=Stock.A._drops(co._state,FixtureItems.copy_v1())
+	if not check(cmd.get("kind")=="battle" and cmd.get("node")=="breach" and cmd.get("frames",[]).size()==395 \
+		and opened=={"kind":"battle_open","run_id":cmd.run_id,"node":"breach","challenge":cmd.challenge} \
+		and expected.size()==1 and result_trapper(v,expected[0],cmd,v.crossing_receipt) \
+		and v.crossing_receipt.tape_sha==Stock.A.digest(coast_frames()) and no_legacy_slots(user), \
+		"fresh chooser finishes exact original opt-in Trapper terminal and same earned item"):return false
+	var ticket:Dictionary={"run_id":cmd.run_id,"node":"breach","challenge":cmd.challenge,"origin":"trapper","encounter":"quarry_boss"}
+	var proof:=C.replay("trapper",cmd.frames,"quarry_boss",0)
+	if not check(proof.ok and proof.state.tick==395 and proof.state.hp==12 and proof.state.outcome=="victory" \
+		and proof.state.boss_phase==1,"independent restore confirms actual 395-tick Trapper tape"):return false
+	if not verify_boss_rows(slot,ticket,cmd.frames,proof.state,"victory"):return false
+	var repeat:=co.dispatch(cmd)
+	return check(repeat.get("retry",false) and co.view()==v and co._route_seq==seq and manifest(slot)==before \
+		and no_legacy_slots(user),"cold exact duplicate no-write and no second reward")
+
 func _run()->void:
 	var argv:=OS.get_cmdline_user_args()
-	if argv.size()!=2 or OS.get_name()!="Linux" or argv[0] not in ["record","cold"]:quit(2);return
+	if argv.size()!=2 or OS.get_name()!="Linux" or argv[0] not in ["record","cold","battle","settled"]:quit(2);return
 	var fence:=argv[1].simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
 	var user:=ProjectSettings.globalize_path("user://").simplify_path()
@@ -174,7 +338,14 @@ func _run()->void:
 	root.size=Vector2i(800,600)
 	var slot:=Water.profile_slot()
 	var ok:=false
-	if argv[0]=="record":ok=await record_trapper(slot,user)
-	else:ok=await cold_trapper(slot,user)
-	print("SPILLWAY TRAPPER SOURCE %s checks=%d failures=%d entry_trapper=true crossing_ticks=56 crossing_hp=12 boss=T0-unopened"%[argv[0],checks,failures])
+	match argv[0]:
+		"record":ok=await record_trapper(slot,user)
+		"cold":ok=await cold_trapper(slot,user)
+		"battle":ok=await live_trapper_boss(slot,user)
+		"settled":ok=await cold_trapper_boss(slot,user)
+	var scope:="T0-unopened" if argv[0] in ["record","cold"] else "T0-victory-395"
+	if ok and failures==0:
+		print("SPILLWAY TRAPPER SOURCE %s checks=%d failures=0 entry_trapper=true crossing_ticks=56 crossing_hp=12 boss=%s"%[argv[0],checks,scope])
+	else:
+		printerr("SPILLWAY TRAPPER SOURCE FAIL %s checks=%d failures=%d"%[argv[0],checks,failures])
 	quit(0 if ok and failures==0 else 1)
