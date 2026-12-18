@@ -276,3 +276,20 @@ ARPG_PATHFINDER_ROOM_ROOT="$pathfinder_room" XDG_DATA_HOME="$pathfinder_room/dat
   2>&1 | tee "$pathfinder_room/viewport.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$pathfinder_room/viewport.log" "$pathfinder_room/engine.log"; then exit 1; fi
 grep -Eq '^PATHFINDER ROOM VIEWPORT checks=[1-9][0-9]* failures=0 keyboard_shot=26 pad_shot=26 pad_light=38 replay=true no_files=true$' "$pathfinder_room/viewport.log"
+
+# Source-only prototype: a replace-not-add trap modifier, no profile or Main.
+"$godot" --headless --path "$root/game" --script "$root/tests/linked_fuse.gd" 2>&1 | tee "$run/linked-fuse.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/linked-fuse.log"; then exit 1; fi
+grep -Eq '^LINKED FUSE LAB checks=[1-9][0-9]* failures=0$' "$run/linked-fuse.log"
+
+# Playable linked fuse comparison; shell points engine logging outside user://.
+fuse_room="$(mktemp -d "$run/arpg-linked-fuse-room.XXXXXXXX")"
+mkdir -p "$fuse_room"/{data,config,cache,tmp}
+ARPG_LINKED_FUSE_ROOM_ROOT="$fuse_room" XDG_DATA_HOME="$fuse_room/data" \
+  XDG_CONFIG_HOME="$fuse_room/config" XDG_CACHE_HOME="$fuse_room/cache" \
+  TMPDIR="$fuse_room/tmp" timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
+  --log-file "$fuse_room/engine.log" --script "$root/tests/linked_fuse_viewport.gd" \
+  2>&1 | tee "$fuse_room/viewport.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$fuse_room/viewport.log" "$fuse_room/engine.log"; then exit 1; fi
+grep -Eq '^LINKED FUSE VIEWPORT checks=[1-9][0-9]* failures=0 keyboard=43 pad=43 stock_upper=39 stock_lower=0 replay=true no_files=true$' "$fuse_room/viewport.log"
+grep -Fxq 'LINKED FUSE GUIDANCE t44=denied t49=placed neutral_edge=true dash_gate=true radial_pair=true' "$fuse_room/viewport.log"
