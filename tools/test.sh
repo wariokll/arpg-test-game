@@ -28,6 +28,17 @@ for case in intent_drills skill_frames_v2; do
 done
 grep -Eq '^INTENT DRILLS checks=[1-9][0-9]* failures=0$' "$run/intent_drills.log"
 grep -Eq '^SKILL FRAME V2 checks=[1-9][0-9]* failures=0$' "$run/skill_frames_v2.log"
+# Standalone opt-in first route choice: run only with a fresh Linux user directory.
+ingress_routes="$(mktemp -d "$run/arpg-ingress-routes.XXXXXXXX")"
+mkdir -p "$ingress_routes"/{data,config,cache,tmp}
+ARPG_INGRESS_ROUTES_ROOT="$ingress_routes" XDG_DATA_HOME="$ingress_routes/data" \
+  XDG_CONFIG_HOME="$ingress_routes/config" XDG_CACHE_HOME="$ingress_routes/cache" \
+  TMPDIR="$ingress_routes/tmp" timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
+  --log-file "$ingress_routes/engine.log" --script "$root/tests/study_ingress_routes_viewport.gd" \
+  2>&1 | tee "$ingress_routes/viewport.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$ingress_routes/viewport.log" "$ingress_routes/engine.log"; then exit 1; fi
+grep -Eq '^INGRESS ROUTES VIEWPORT checks=[1-9][0-9]* failures=0 lanes=4 same_beacon=true replay=true no_files=true$' "$ingress_routes/viewport.log"
+
 mkdir -p "$run/resume-notice-ledger"
 "$godot" --headless --path "$root/game" --script "$root/tests/battle_resume_notice.gd" -- "$run/resume-notice-ledger" 2>&1 | tee "$run/resume-notice.log"
 "$godot" --headless --path "$root/game" --script "$root/tests/action_registry_v2.gd" 2>&1 | tee "$run/action-registry.log"
