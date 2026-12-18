@@ -53,7 +53,7 @@ func _draw()->void:
 		if hazard.shape=="disk":
 			draw_arc(at,hazard.radius*m.scale_px,0,TAU,48,TARGET,2.0,true)
 		elif hazard.shape=="strip":
-			var half:=Vector2(hazard.half_x,hazard.half_y)*m.scale_px
+			var half:Vector2=Vector2(hazard.half_x,hazard.half_y)*float(m.scale_px)
 			draw_rect(Rect2(at-half,half*2),TARGET,false,2.0)
 	var kind:String=m.kind
 	if kind=="disk":
