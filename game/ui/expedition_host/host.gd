@@ -7,6 +7,7 @@ const Duel := preload("res://ui/duel/duel.tscn")
 const PRACTICE := {
 	"fan_practice":preload("res://training/fan_drill/drill.tscn"),
 	"early_response_practice":preload("res://training/early_response/drill.tscn"),
+	"quiet_excavation_practice":preload("res://training/quiet_excavation/camp.tscn"),
 }
 
 # Tests supply their own empty private directory before the node enters the tree.
@@ -19,6 +20,7 @@ var desk: Control
 var active_duel: Control
 var _practice: Control
 var _practice_source := ""
+var _quiet_attempt:=0
 var last_submission := {}
 const TERMINAL_HOLD_SECONDS := 0.4
 var _retired_duel: Control
@@ -73,6 +75,11 @@ func _open_practice(lesson: String) -> void:
 	if not is_instance_valid(desk) or not desk.is_visible_in_tree() or desk._stage!="hub" or session.view().get("phase") not in ["hub","finished"]:
 		return
 	var view: Control=PRACTICE[lesson].instantiate()
+	if lesson=="quiet_excavation_practice":
+		_quiet_attempt+=1
+		if not view.prepare_camp(_quiet_attempt,desk.quiet_practice_pad()):
+			view.free()
+			return
 	_practice=view
 	_practice_source=lesson
 	# Scenes receive only presentation state and a return callback: no
