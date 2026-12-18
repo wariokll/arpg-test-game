@@ -175,7 +175,7 @@ func refresh(prefer := "") -> void:
 			or (p=="battle" and s.node in ["floodgate","gallery","gantry"])):
 		role=s.get("archetype","")
 	var settled_outcome:String=s.get("outcome","") if s.get("ok",false) and s.get("phase")=="finished" and p=="finished" else ""
-	spread.add_child(Folio.banner(p,not _confirm.is_empty(),receipt.get("name",""),role,settled_outcome))
+	spread.add_child(Folio.banner(p,not _confirm.is_empty(),receipt.get("name",""),role,settled_outcome,_campaign_heart_trophy(s,p)))
 	_scroll = ScrollContainer.new()
 	_scroll.follow_focus = true
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -390,6 +390,33 @@ func _show_pending_trophies(names: PackedStringArray, possible: String) -> void:
 
 func _item_name(item: Dictionary) -> String:
 	return str(ITEM.get(item.base_id,item.base_id))
+
+# Labels one confirmed trophy without awarding or moving any item.
+func _campaign_heart_trophy(s:Dictionary,visible_phase:String)->String:
+	if not get_meta("campaign_heart_trophy",false) or visible_phase!="finished" or not _confirm.is_empty():
+		return ""
+	if not s.get("ok",false) or s.get("phase")!="finished" or s.get("outcome")!="boss_victory" or s.get("node")!="breach":
+		return ""
+	var run:Variant=s.get("run_id")
+	var receipts:Variant=s.get("receipts")
+	var owned:Variant=s.get("owned")
+	var pending:Variant=s.get("pending")
+	if not run is String or run.is_empty() or not receipts is Array or receipts.size()!=2 or not owned is Dictionary or not pending is Dictionary:
+		return ""
+	var found:Variant=receipts[0]
+	var evacuated:Variant=receipts[1]
+	if not found is Dictionary or not evacuated is Dictionary or found.get("run_id")!=run or evacuated.get("run_id")!=run:
+		return ""
+	if found.get("kind")!="found" or evacuated.get("kind")!="evacuate" or not found.get("outcome") is Dictionary or not evacuated.get("outcome") is Dictionary:
+		return ""
+	var id:Variant=found.outcome.get("pending")
+	var secured:Variant=evacuated.outcome.get("secured_now")
+	if not id is String or id.is_empty() or not secured is Array or secured.count(id)!=1 or pending.has(id):
+		return ""
+	var item:Variant=owned.get(id)
+	if not item is Dictionary or item.get("instance_id")!=id or item.get("run_id")!=run or not ITEM.has(item.get("base_id")):
+		return ""
+	return _item_name(item)
 
 # This is a label for one admission receipt, not a second source of
 # truth for inventory, rewards or equipment. The UI never grants an item.

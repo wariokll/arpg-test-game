@@ -185,6 +185,12 @@ func _mount_selected(mode: String) -> void:
 		server_ward_study=false
 		_show_profiles(false,_mount_problem)
 
+func _make_desk() -> Control:
+	var view:=super._make_desk()
+	if _mount_mode in ["new_campaign","continue_campaign"]:
+		view.set_meta("campaign_heart_trophy",true)
+	return view
+
 func _open_profile(dir: String) -> Dictionary:
 	if _mount_mode=="continue_campaign":
 		# No mkdir or recovery before the locked committed-only admission.

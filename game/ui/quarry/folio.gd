@@ -12,7 +12,7 @@ const AXES:={"timing":"Темп","range":"Дальность","guard":"Защи�
 const HERO:={"counter":[preload("res://art/pixel_quarry/characters/guardian.png"),"Страж"],
 	"trapper":[preload("res://art/pixel_quarry/characters/trapper.png"),"Ловчий"]}
 
-static func banner(phase: String, confirm: bool, secured_name: String="", role: String="", settled_outcome: String="") -> VBoxContainer:
+static func banner(phase: String, confirm: bool, secured_name: String="", role: String="", settled_outcome: String="", trophy_name: String="") -> VBoxContainer:
 	var rail:=VBoxContainer.new()
 	rail.name="IllustratedRail"
 	rail.custom_minimum_size.x=152
@@ -31,19 +31,20 @@ static func banner(phase: String, confirm: bool, secured_name: String="", role: 
 	paper.add_child(plate)
 	rail.add_child(S.label("■   "+entry[1],13,S.AMBER))
 	rail.add_child(S.label("Подтверждение" if confirm else entry[2],16,S.INK))
-	if not secured_name.is_empty():
+	var trophy:=phase=="finished" and not confirm and settled_outcome=="boss_victory" and not trophy_name.is_empty()
+	if trophy or not secured_name.is_empty():
 		var cue:=S.box(S.DEEP,S.EDGE,7,5)
-		cue.name="BeaconReceiptCue"
+		cue.name="HeartTrophyCue" if trophy else "BeaconReceiptCue"
 		cue.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		rail.add_child(cue)
 		var text:=VBoxContainer.new()
 		text.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		text.add_theme_constant_override("separation",1)
 		cue.add_child(text)
-		var caption:=S.label("ЗАКРЕПЛЕНО",12,S.ICE)
+		var caption:=S.label("Трофей Сердца" if trophy else "ЗАКРЕПЛЕНО",12,S.AMBER if trophy else S.ICE)
 		caption.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		text.add_child(caption)
-		var item:=S.label(secured_name,14,S.INK)
+		var item:=S.label(trophy_name if trophy else secured_name,14,S.INK)
 		item.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		text.add_child(item)
