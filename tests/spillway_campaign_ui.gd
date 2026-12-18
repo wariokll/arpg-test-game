@@ -121,6 +121,61 @@ func create_and_leave(slot:String)->bool:
 	return check(not is_instance_valid(host._crossing) and host.desk.visible and focus_is(Candidate.CROSSING_ROW) \
 		and host.session.crossing_ticket()==water and manifest(slot)==disk,"keyboard Back discards local tape, not verified entrance")
 
+func water_gallery_strata_scope(slot:String)->bool:
+	await boot()
+	var option:=row(Candidate.WATER_ROW)
+	if not check(option!=null and not DirAccess.dir_exists_absolute(slot),"fresh actual opt-in Water slot"):return false
+	option.grab_focus()
+	press_key(KEY_ENTER)
+	await wait_ui()
+	var accept:=row("water_confirm")
+	if not check(accept!=null,"real new-profile confirmation"):return false
+	accept.grab_focus()
+	press_key(KEY_ENTER)
+	await wait_ui()
+	if not check(host.session is Water and host.server_profile_id=="local_player" and not host.server_ward_study
+			and host.session._profile_id!="local_player" and host.session.view().phase=="hub",
+		"Water genuinely shares the transport defaults but has another admitted profile/session"):return false
+	if not check(viewport_focus("launch"),"actual Water launch"):return false
+	press_key(KEY_ENTER)
+	await wait_ui()
+	if not check(host.session.view().seed==5 and viewport_focus("room_gallery"),"normal first Water room offers Gallery"):return false
+	press_key(KEY_ENTER)
+	await wait_ui()
+	var ticket:Dictionary=host.session.challenge_ticket()
+	if not check(ticket.get("node")=="gallery" and ticket.get("encounter")=="fixture" and focus_is("fight"),
+		"current Water journal issued the exact Gallery/fixture ticket"):return false
+	press_key(KEY_ENTER)
+	var duel:Control=host.active_duel
+	if not check(is_instance_valid(duel),"verified Water Gallery ticket opened the real duel"):return false
+	duel.set_physics_process(false)
+	await wait_ui()
+	var disk:=manifest(slot)
+	var boot_state:Dictionary=duel.snapshot.duplicate(true)
+	var arena:Control=duel.arena
+	if not check(boot_state.tick==0 and host._ticket==ticket and disk.ok,
+		"capture uses the actual initial Water fight, not a crafted scene state"):return false
+	for reduced:bool in [false,true]:
+		arena.set_reduced_effects(reduced)
+		var stock:Array=arena.art_commands()
+		var count:=0
+		for op:Dictionary in stock:
+			if op.get("key")=="set_gallery_inlay":count+=1
+		if not check(count==1 and not stock.any(gallery_strata_op),
+			"actual Water Gallery t0 retains only its old inlay, reduced=%s"%reduced):return false
+		# Negative control: the historical transport gate would have enabled it.
+		arena.set_ordinary_gallery_strata(true)
+		var leaked:Array=arena.art_commands()
+		arena.set_ordinary_gallery_strata(false)
+		if not check(leaked.any(gallery_strata_op) and leaked.filter(func(op:Dictionary)->bool: return not gallery_strata_op(op))==stock
+				and arena.art_commands()==stock and duel.snapshot==boot_state,
+			"same true Water frame can expose the old leak; disabling it restores exact draw commands"):return false
+	arena.set_reduced_effects(host.visual_effects.reduced)
+	return check(manifest(slot)==disk,"visual scope regression never changes the Water journal")
+
+func gallery_strata_op(op:Dictionary)->bool:
+	return String(op.get("key","")).begins_with("set_gallery_strata_")
+
 func bank_pixels(ops:Array)->PackedByteArray:
 	var band:Rect2=ops[0][0]
 	var image:=Image.create_empty(150,16,false,Image.FORMAT_RGBA8)
@@ -1010,18 +1065,19 @@ func failed_back_at_entry(slot:String,t:Dictionary,seq:int,disk:Dictionary)->boo
 
 func _run()->void:
 	var a:=OS.get_cmdline_user_args()
-	if a.size()!=2 or a[0] not in ["create","resume","probe","race","arena","arena_cold","settle_boss","settled_boss","focus","attempt"]:quit(2);return
+	if a.size()!=2 or a[0] not in ["create","resume","probe","race","arena","arena_cold","settle_boss","settled_boss","focus","attempt","gallery_scope"]:quit(2);return
 	var f:=a[1].simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
 	var user:=ProjectSettings.globalize_path("user://").simplify_path()
 	if not f.is_absolute_path() or f!=OS.get_environment("ARPG_WATER_UI_ROOT") or not f.get_file().begins_with("arpg-water-ui.") \
-		or not Water._safe_chain(f) or data!=f.path_join(a[0]+"-data" if a[0] in ["race","focus","attempt"] else "data") or not user.begins_with(data+"/"):
+		or not Water._safe_chain(f) or data!=f.path_join(a[0]+"-data" if a[0] in ["race","focus","attempt","gallery_scope"] else "data") or not user.begins_with(data+"/"):
 		quit(2);return
 	root.content_scale_size=Vector2i.ZERO
 	root.size=Vector2i(1280,720) if a[0]=="resume" else Vector2i(800,600)
 	var ok:=false
 	var slot:=Water.profile_slot()
 	match a[0]:
+		"gallery_scope":ok=await water_gallery_strata_scope(slot)
 		"create":ok=await create_and_leave(slot)
 		"resume":ok=await continue_and_cross(slot)
 		"probe":ok=await probe_cold(slot)
