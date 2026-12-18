@@ -255,8 +255,6 @@ for role_phase in record cold battle settled; do
   esac
   grep -Eq "^SPILLWAY TRAPPER SOURCE $role_phase checks=[1-9][0-9]* failures=0 entry_trapper=true crossing_ticks=56 crossing_hp=12 boss=$milestone$" "$water_trapper/$role_phase.log"
   if [[ "$role_phase" == battle ]]; then
-    grep -Eq '^SPILLWAY TRAPPER BOSS LIVE ticks=395 hp=12 .*damage=30 tape_sha=[0-9a-f]{64} wal_sha=[0-9a-f]{64} reward=[0-9a-f]{64}
-done
- "$water_trapper/$role_phase.log"
+    grep -Eq '^SPILLWAY TRAPPER BOSS LIVE ticks=395 hp=12 .*damage=30 tape_sha=[0-9a-f]{64} wal_sha=[0-9a-f]{64} reward=[0-9a-f]{64}$' "$water_trapper/$role_phase.log"
   fi
 done
