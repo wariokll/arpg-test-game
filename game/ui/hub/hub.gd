@@ -19,6 +19,7 @@ const ITEM := {"echo_seal":"Печать эха", "angle_lens":"Угловая �
 const Items := preload("res://core/items/items.gd")
 const Catalog := preload("res://core/items/item_catalog.gd")
 const Meta := preload("res://core/meta/expedition.gd")
+const SignaturePolicy := preload("res://core/expedition/signature_policy.gd")
 const SLOT := {"relic_1":"Реликвия I", "relic_2":"Реликвия II", "main_hand":"Основная рука", "off_hand":"Вторая рука", "head":"Голова", "body":"Корпус", "hands":"Перчатки", "feet":"Обувь"}
 const ORIGIN := {"counter":"Страж", "trapper":"Ловчий"}
 var practice_lessons_available := false
@@ -309,9 +310,16 @@ func _show_landing_note(s:Dictionary) -> void:
 	if rows.is_empty():return
 	_label(_list,"В комплекте этого вылета",18,CYAN).name="LandingCommittedKit"
 	for row:Dictionary in rows:
-		var l:=_label(_list,"%s · %s · %s" % [SLOT[row.slot],row.title,row.short_uid],16,QUIET)
-		l.name="LandingEquipped_"+row.slot
-		l.tooltip_text=row.uid
+		_add_landing_kit_row(row)
+
+func _add_landing_kit_row(row:Dictionary)->Label:
+	var l:=_label(_list,"%s · %s · %s" % [SLOT[row.slot],row.title,row.short_uid],16,QUIET)
+	l.name="LandingEquipped_"+row.slot
+	# Tooltip is available to the pointer without adding a keyboard/pad stop.
+	l.mouse_filter=Control.MOUSE_FILTER_PASS
+	l.focus_mode=Control.FOCUS_NONE
+	l.tooltip_text=row.uid
+	return l
 
 func _landing_item_uid(id:String,owned:Dictionary)->String:
 	var short_id:=id.left(8)
@@ -326,14 +334,23 @@ func _committed_landing_kit(s:Dictionary)->Array[Dictionary]:
 	if not get_meta("ordinary_echo_result",false) or _catalog==null or not _confirm.is_empty() \
 			or typeof(s.get("ok"))!=TYPE_BOOL or not s.ok or s.get("phase")!="choose" \
 			or s.get("node")!="landing" or s.get("adapter")!="sluice_duel_elite_v1":return []
+	var owner:Variant=get_meta("ordinary_loadout_owner","")
+	if not owner is String or owner.is_empty():return []
+	# Coordinator.view() returns the current admitted state in memory.
+	# Detached or stale rows must match it exactly, including receipt ID,
+	# revisions, inventory and the lack of a battle ticket. No new disk read.
+	if not SignaturePolicy._typed_equal(s,_state()):return []
 	var run:Variant=s.get("run_id")
 	var receipts:Variant=s.get("receipts")
 	var kit:Variant=s.get("loadout")
 	var owned:Variant=s.get("owned")
+	var pending:Variant=s.get("pending")
+	var ticket:Variant=s.get("ticket")
 	if not run is String or run.is_empty() or not receipts is Array or receipts.size()!=1 \
-			or not kit is Dictionary or not owned is Dictionary:return []
+			or not kit is Dictionary or not owned is Dictionary or not pending is Dictionary \
+			or not pending.is_empty() or not ticket is Dictionary or not ticket.is_empty():return []
 	var receipt:Variant=receipts[0]
-	if not _stake_receipt(receipt,run,"launch") or receipt.outcome.size()!=2 \
+	if not _stake_receipt(receipt,run,"launch") or receipt.profile_id!=owner or receipt.outcome.size()!=2 \
 			or not receipt.outcome.get("risk") is Dictionary or not receipt.outcome.get("rating") is int \
 			or not kit.get("rating") is int or receipt.outcome.rating!=kit.rating:return []
 	var eq:Variant=kit.get("equipped")

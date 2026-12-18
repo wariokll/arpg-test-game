@@ -101,7 +101,8 @@ func _run()->void:
 					and desk._prepared_gear==draft and desk._insured==insured and desk._selected==origin,"Back restores exact row, no automatic kit change"):return
 	else:
 		if not require(not desk._buttons.has(ROW) and desk.find_child("OrdinaryEchoTradeoff",true,false)==null,"no ordinary Echo cue for this result"):return
-		if legacy and not require(not desk._campaign_heart_trophy(s,"finished").is_empty(),"legacy trophy remains visible"):return
+		if legacy and not require(not desk._campaign_heart_trophy(s,"finished").is_empty() \
+				and not desk.has_meta("ordinary_loadout_owner"),"legacy trophy visible without ordinary loadout owner"):return
 	if not require(host.session.view()==s and scan(user,[768])==before and not is_instance_valid(host.active_duel),"complete journal and session unchanged"):return
 	print("ORDINARY ECHO RESULT ",mode," checks=",checks," failures=0")
 	quit(0)
@@ -159,22 +160,57 @@ func check_landing(mode:String,fence:String,user:String,journal:String,host:Node
 	var title:=desk.find_child("LandingCommittedKit",true,false) as Label
 	var row:=desk.find_child("LandingEquipped_relic_1",true,false) as Label
 	if not require(title!=null and row!=null and row.text=="Реликвия I · Печать эха · "+ECHO.left(8) \
-			and row.tooltip_text==ECHO and desk._scroll.get_global_rect().encloses(row.get_global_rect()), \
-			"visible named committed UID at 800x600"):return
-	var stale:=s.duplicate(true)
-	stale.receipts[0].run_id="wrong"
-	var wrong:=s.duplicate(true)
-	wrong.loadout.equipped.relic_1.instance_id="e".repeat(64)
+			and row.tooltip_text==ECHO and row.mouse_filter==Control.MOUSE_FILTER_PASS \
+			and row.focus_mode==Control.FOCUS_NONE and desk._scroll.get_global_rect().encloses(row.get_global_rect()), \
+			"visible named committed UID at 800x600; tooltip property does not add a focus stop"):return
+	var exact:Dictionary=s.duplicate(true)
+	if not require(desk._committed_landing_kit(exact).size()==1 and desk.get_meta("ordinary_loadout_owner","")==m.profile_id,
+			"same detached snapshot binds to the actual launcher owner"):return
+	var owner:Variant=desk.get_meta("ordinary_loadout_owner")
+	desk.set_meta("ordinary_loadout_owner","foreign_profile")
+	var owner_refused:bool=desk._committed_landing_kit(exact).is_empty()
+	desk.set_meta("ordinary_loadout_owner",owner)
+	if not require(owner_refused,"even the exact current snapshot cannot cross the ordinary owner fence"):return
+	for alteration:String in ["run","foreign_owner","profile_revision","run_revision","confirmation","pending_uid","pending_type","ticket","uid"]:
+		var forged:Dictionary=s.duplicate(true)
+		match alteration:
+			"run":forged.receipts[0].run_id="wrong"
+			"foreign_owner":forged.receipts[0].profile_id="foreign_profile"
+			"profile_revision":forged.receipts[0].profile_rev+=1
+			"run_revision":forged.receipts[0].run_rev+=1
+			"confirmation":forged.receipts[0].op_id="rt_"+"1".repeat(64)
+			"pending_uid":forged.pending[ECHO]=item.duplicate(true)
+			"pending_type":forged.pending=[]
+			"ticket":forged.ticket={"run_id":s.run_id,"node":"breach","challenge":"2".repeat(64)}
+			"uid":forged.loadout.equipped.relic_1.instance_id="e".repeat(64)
+		if alteration in ["foreign_owner","profile_revision","run_revision","confirmation"]:
+			if not require(desk._stake_receipt(forged.receipts[0],s.run_id,"launch"),
+					"forgery keeps the valid receipt shape: "+alteration):return
+		if not require(desk._committed_landing_kit(forged).is_empty(),"unadmitted variation refused: "+alteration):return
+	# UI-only collision probe uses the very same renderer in the live menu.
+	# Two syntactic IDs simulate a collision; they never enter a profile or the binder.
 	var other:=ECHO.left(8)+"0".repeat(56)
-	if not require(desk._committed_landing_kit(stale).is_empty() and desk._committed_landing_kit(wrong).is_empty() \
-			and desk._landing_item_uid(ECHO,{(ECHO):true,(other):true})==ECHO,"stale launch, wrong UID fail; collided labels use full ID"):return
+	var full_uid:String=desk._landing_item_uid(ECHO,{(ECHO):true,(other):true})
+	var prior_focus:=focused()
+	var full:Label=desk._add_landing_kit_row({"slot":"relic_2","title":"Печать эха","short_uid":full_uid,"uid":ECHO})
+	await settle()
+	desk._scroll.ensure_control_visible(full)
+	await settle()
+	if not require(full_uid==ECHO and full.text.ends_with(ECHO) and full.visible_characters==-1 \
+			and full.autowrap_mode==TextServer.AUTOWRAP_WORD_SMART and full.focus_mode==Control.FOCUS_NONE \
+			and full.get_line_count()>0 and desk._scroll.get_global_rect().encloses(full.get_global_rect()) \
+			and focused()==prior_focus,"collided UID is fully spelled out in the actual wrapping row without focus theft"):return
+	desk._list.remove_child(full)
+	full.queue_free()
 	var payload:={"head":pair.head,"launch":e.digest,"receipt":m,"row":row.text,"files":scan(user,[768])}
 	if mode=="landing-launch":
 		var old:Dictionary=before.entries["expedition_v2/"]
 		var new:Dictionary=payload.files.entries["expedition_v2/"]
+		if not require(_only_append(old,new,["000013.event","000013.tip"],"ledger/") \
+				and _only_append(old["ledger/"],new["ledger/"],_launch_meta_files(pair.run.revision)), \
+				"every old journal byte hash retained; only the next numbered event, tip and Meta triplet were added"):return
 		if not require(pair.profile.revision==previous.profile.revision+1 and pair.run.revision==previous.run.revision+1 \
-				and old["ledger/"].size()+3==new["ledger/"].size() and new.size()==old.size()+2 \
-				and start.owned==s.owned and s.pending.is_empty(),"one launch transaction, no second trophy or unrelated write"):return
+				and start.owned==s.owned and s.pending.is_empty(),"one launch transaction, no second trophy"):return
 		var proof:=FileAccess.open(proof_file,FileAccess.WRITE)
 		if not require(proof!=null,"write harness-only cross-process witness"):return
 		proof.store_buffer(var_to_bytes(payload))
@@ -186,3 +222,16 @@ func check_landing(mode:String,fence:String,user:String,journal:String,host:Node
 				and payload.files==before and pair.head==previous.head,"second OS process restores exact rows, Meta heads and profile bytes"):return
 	print("ORDINARY ECHO RESULT ",mode," checks=",checks," failures=0")
 	quit(0)
+
+
+func _launch_meta_files(rev:int)->Array:
+	var stem:="%09d" % rev
+	return [stem+".commit",stem+".profile",stem+".run"]
+
+func _only_append(before:Dictionary,after:Dictionary,allowed:Array,inspect_separately:="")->bool:
+	var additions:=after.keys().filter(func(k:Variant)->bool:return not before.has(k))
+	additions.sort()
+	if additions!=allowed:return false
+	for k:Variant in before:
+		if not after.has(k) or (k!=inspect_separately and before[k]!=after[k]):return false
+	return true

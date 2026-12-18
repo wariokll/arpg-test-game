@@ -198,6 +198,7 @@ func _make_desk() -> Control:
 		view.set_meta("campaign_heart_trophy",true)
 	elif _mount_mode=="ordinary":
 		view.set_meta("ordinary_echo_result",true)
+		view.set_meta("ordinary_loadout_owner",server_profile_id)
 	return view
 
 func _make_duel(ticket:Dictionary)->Control:
