@@ -1,6 +1,8 @@
 extends "./spillway_campaign_journal.gd"
 const CandidateScene:=preload("res://training/spillway_probe/campaign_main.tscn")
 const Candidate:=preload("res://training/spillway_probe/campaign_launcher.gd")
+const CampaignRoom:=preload("res://training/spillway_probe/campaign_room.gd")
+const StockSpillwayRoom:=preload("res://training/spillway_probe/room.gd")
 const Hub:=preload("res://ui/hub/hub.gd")
 const ECHO_SEAT:=6
 const BossProgress:=preload("res://core/expedition/battle_progress.gd")
@@ -110,6 +112,50 @@ func create_and_leave(slot:String)->bool:
 	return check(not is_instance_valid(host._crossing) and host.desk.visible and focus_is(Candidate.CROSSING_ROW) \
 		and host.session.crossing_ticket()==water and manifest(slot)==disk,"keyboard Back discards local tape, not verified entrance")
 
+func bank_pixels(ops:Array)->PackedByteArray:
+	var band:Rect2=ops[0][0]
+	var image:=Image.create_empty(150,16,false,Image.FORMAT_RGBA8)
+	for op:Array in ops:
+		var r:Rect2=op[0]
+		image.fill_rect(Rect2i(Vector2i(r.position-band.position),Vector2i(r.size)),op[1])
+	return image.get_data()
+
+func bank_delta(a:PackedByteArray,b:PackedByteArray)->int:
+	var count:=0
+	for i:int in range(0,a.size(),4):
+		if a[i]!=b[i] or a[i+1]!=b[i+1] or a[i+2]!=b[i+2] or a[i+3]!=b[i+3]:count+=1
+	return count
+
+func sample_bank_art(room: Control, t:int, samples:Dictionary)->bool:
+	var p:Dictionary=room.paint_state()
+	var water:Rect2=room._water_rect(p)
+	var band:=Rect2(325,322,150,16)
+	var normal:Array=CampaignRoom._bank_ops(water,p,false)
+	var reduced:Array=CampaignRoom._bank_ops(water,p,true)
+	var expected_phase:String={12:"warning",13:"warning",24:"warning",25:"active",27:"active",29:"calm"}[t]
+	if not check(p.tick==t and p.water.phase==expected_phase and water==Rect2(263,245,274,100),"accepted bank art phase %d"%t):return false
+	var rim:Array=StockSpillwayRoom._phase_rim(water,expected_phase)
+	for ops:Array in [normal,reduced]:
+		if not check(not ops.is_empty() and ops[0][0]==band,"inner south lip only t=%d"%t):return false
+		for op:Array in ops:
+			var r:Rect2=op[0]
+			if not band.encloses(r):return check(false,"bank pigment outside exact draw band")
+			for edge:Rect2 in rim:
+				if edge.intersects(r):return check(false,"bank pigment covers danger edge")
+	samples[t]=[bank_pixels(normal),bank_pixels(reduced)]
+	var want:int={12:0,13:240,24:240,25:0,27:144,29:0}[t]
+	if not check(bank_delta(samples[t][0],samples[t][1])==want,"static Reduced and accepted motion t=%d"%t):return false
+	if t==13:
+		var frozen:Dictionary=room.paint_state()
+		var tape:Array=room.accepted_frames()
+		var previous:bool=room._bank_reduced
+		host._on_visual_effects_changed(not previous)
+		var forwarded:bool=room._bank_reduced!=previous
+		host._on_visual_effects_changed(previous)
+		if not check(forwarded and room._bank_reduced==previous and room.paint_state()==frozen and room.accepted_frames()==tape,
+			"existing preference updates art without advancing the room or writing its tape"):return false
+	return true
+
 func continue_and_cross(slot:String)->bool:
 	var disk:=manifest(slot)
 	await boot()
@@ -143,11 +189,18 @@ func continue_and_cross(slot:String)->bool:
 	joy(JOY_BUTTON_DPAD_RIGHT,true,ECHO_SEAT)
 	var seq:int=host.session._route_seq
 	var steps:=true
+	var bank_samples:Dictionary={}
+	if not check(actual._bank_reduced==host.visual_effects.reduced and actual._room_caption()=="СБРОС  /  ВОДНАЯ ПЕРЕПРАВА","actual campaign HUD and mounted effects preference"):return false
 	for t:int in range(1,40):
 		if t==24:joy(JOY_BUTTON_B,true,ECHO_SEAT)
 		if t==25:joy(JOY_BUTTON_B,false,ECHO_SEAT)
 		steps=actual.step() and steps
+		if t in [12,13,24,25,27,29] and not sample_bank_art(actual,t,bank_samples):return false
 	joy(JOY_BUTTON_DPAD_RIGHT,false,ECHO_SEAT)
+	if not check(bank_delta(bank_samples[12][0],bank_samples[13][0])==240 and bank_samples[12][1]==bank_samples[13][1] \
+			and bank_delta(bank_samples[25][0],bank_samples[27][0])==144 and bank_samples[25][1]==bank_samples[27][1] \
+			and bank_samples[24][1]!=bank_samples[25][1] and bank_samples[25][1]!=bank_samples[29][1],
+			"both accepted animations move; Reduced holds each distinct phase without motion"):return false
 	await wait_ui()
 	var v:Dictionary=host.session.view()
 	var after:=manifest(slot)

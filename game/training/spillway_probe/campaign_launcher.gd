@@ -84,6 +84,10 @@ func _make_desk()->Control:
 func _prepare_crossing_desk(_view:Control)->void:
 	pass
 
+func _on_visual_effects_changed(reduced:bool)->void:
+	super._on_visual_effects_changed(reduced)
+	if is_instance_valid(_crossing):_crossing.set_reduced_effects(reduced)
+
 func _open_crossing(ticket:Dictionary,seat:int)->void:
 	if not session is Water or is_instance_valid(_crossing) or is_instance_valid(active_duel) or is_instance_valid(_practice) \
 			or _retired_duel_id!=0 or not _ticket.is_empty() or not is_instance_valid(desk) \
@@ -94,6 +98,7 @@ func _open_crossing(ticket:Dictionary,seat:int)->void:
 	if not room.prepare_crossing(ticket.origin,seat):
 		room.free()
 		return
+	room.set_reduced_effects(visual_effects.reduced)
 	_crossing=room
 	_crossing_ticket=ticket.duplicate(true)
 	_crossing_reply={}
