@@ -795,8 +795,63 @@ func focus_controls(slot:String)->bool:
 	test_axis(JOY_AXIS_RIGHT_X,0.0)
 	joy_pair(JOY_BUTTON_BACK,ECHO_SEAT)
 	await wait_ui()
-	return check(focus_is(Candidate.CROSSING_ROW) and not is_instance_valid(host._crossing) and manifest(slot)==disk \
-		and host.session.view().get("phase")=="crossing","pad Back leaves committed entry and full persisted bytes unchanged")
+	if not check(focus_is(Candidate.CROSSING_ROW) and not is_instance_valid(host._crossing) and manifest(slot)==disk \
+		and host.session.view().get("phase")=="crossing","pad Back leaves committed entry and full persisted bytes unchanged"):return false
+	return await paired_axis_resume(slot,disk)
+
+func paired_axis_resume(slot:String,disk:Dictionary)->bool:
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	await wait_ui()
+	var current:Control=host._crossing
+	if not check(entered(current) and current._seat==ECHO_SEAT,"fresh seated room for paired-axis re-entry"):return false
+	current.manual=true
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	for while_blurred:bool in [false,true]:
+		test_axis(JOY_AXIS_LEFT_X,0.8)
+		test_axis(JOY_AXIS_LEFT_Y,0.6)
+		test_axis(JOY_AXIS_RIGHT_X,-0.8)
+		test_axis(JOY_AXIS_RIGHT_Y,0.6)
+		if not check(current.step(),"a real pre-blur pair reaches the input boundary"):return false
+		var prefix:Array=current.accepted_frames()
+		var before:Dictionary=current.paint_state()
+		current.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+		if not while_blurred:current.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+		test_axis(JOY_AXIS_LEFT_X,0.2)
+		test_axis(JOY_AXIS_RIGHT_X,-0.2)
+		# A foreign controller claims neutral while the seated Y's still sit at .6.
+		test_axis(JOY_AXIS_LEFT_Y,0.0,0)
+		test_axis(JOY_AXIS_RIGHT_Y,0.0,0)
+		if while_blurred:
+			if not check(not current.step() and current.paint_state()==before and current.accepted_frames()==prefix,
+				"no tick or modified prefix while the owner is blurred"):return false
+		else:
+			if not check(neutral_after_blur(current),"foreign Y cannot release the held seated pairs"):return false
+		test_axis(JOY_AXIS_LEFT_Y,0.2)
+		test_axis(JOY_AXIS_RIGHT_Y,0.2)
+		if while_blurred:
+			if not check(not current.step() and current.accepted_frames()==prefix,
+					"whole radial neutral while blurred still cannot advance a tick"):return false
+			current.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+		else:
+			if not check(neutral_after_blur(current),"nonzero radial neutral (.2,.2) is not movement or aim"):return false
+		# Only X sends a fresh event. The measured Y must survive in both pairs.
+		# Opposite aim and move signs ensure the adapter's aim fallback cannot
+		# accidentally turn a broken right-stick rebase into a passing test.
+		test_axis(JOY_AXIS_LEFT_X,0.25)
+		test_axis(JOY_AXIS_RIGHT_X,-0.25)
+		if not current.step():return false
+		var f:Dictionary=current.accepted_frames().back()
+		if not check(f.move_x==1 and f.move_y==1 and f.aim_x==-1 and f.aim_y==1 and f.action_bits==0,
+				"actual seated frame uses both (.25,.2) and (-.25,.2) after neutral while blurred="+str(while_blurred)):return false
+		if not check(current.accepted_frames().slice(0,prefix.size())==prefix,"pre-blur accepted canonical tape unchanged"):return false
+	test_axis(JOY_AXIS_LEFT_X,0.0)
+	test_axis(JOY_AXIS_LEFT_Y,0.0)
+	test_axis(JOY_AXIS_RIGHT_X,0.0)
+	test_axis(JOY_AXIS_RIGHT_Y,0.0)
+	joy_pair(JOY_BUTTON_BACK,ECHO_SEAT)
+	await wait_ui()
+	return check(focus_is(Candidate.CROSSING_ROW) and not is_instance_valid(host._crossing) and manifest(slot)==disk,
+		"both directed attempts remain uncommitted at the same real entrance")
 
 func _run()->void:
 	var a:=OS.get_cmdline_user_args()

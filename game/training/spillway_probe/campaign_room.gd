@@ -12,6 +12,7 @@ var _physical := {}
 var _until_release := {}
 var _sticks := {"move":Vector2.ZERO,"aim":Vector2.ZERO}
 var _until_neutral := {}
+var _rebase_sticks := {}
 
 
 # The west/east shapes are repeated as an illustration, not flow direction.
@@ -116,7 +117,10 @@ func _notification(what:int)->void:
 	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		for id in _physical:_until_release[id]=true
 		for id in _sticks:
-			if _sticks[id].length_squared()>=STICK_DEADZONE*STICK_DEADZONE:_until_neutral[id]=true
+			var sampled:Vector2=_sticks[id]
+			_rebase_sticks[id]=true
+			if not sampled.is_finite() or sampled.length_squared()>=STICK_DEADZONE*STICK_DEADZONE:
+				_until_neutral[id]=true
 	super._notification(what) # Existing Adapter reset; never edits state or tape.
 	if what in [NOTIFICATION_WM_WINDOW_FOCUS_IN,NOTIFICATION_APPLICATION_FOCUS_IN]:
 		focused=not _window_blurred and not _app_blurred and is_inside_tree() \
@@ -162,9 +166,25 @@ func _input(e:InputEvent)->void:
 		if e.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_RIGHT_X]:pos.x=e.axis_value
 		else:pos.y=e.axis_value
 		_sticks[axis_name]=pos
+		var finite:=pos.is_finite()
+		var neutral:=finite and pos.length_squared()<STICK_DEADZONE*STICK_DEADZONE
 		if _until_neutral.has(axis_name) or not focused:
-			if pos.is_finite() and pos.length_squared()<STICK_DEADZONE*STICK_DEADZONE:
-				_until_neutral.erase(axis_name)
+			if neutral:_until_neutral.erase(axis_name)
+			else:_until_neutral[axis_name]=true
+			if not focused or not neutral:
+				get_viewport().set_input_as_handled()
+				return
+		if _rebase_sticks.has(axis_name) and begun and state.get("result")=="running":
+			# The adapter was zeroed on blur, but hardware reports one axis
+			# at a time. Rebase both sampled coordinates after a real neutral.
+			# A neutral reached while unfocused is rebased on the first
+			# focused sample. Never forward an incomplete or non-finite pair.
+			if finite:
+				if axis_name=="move":input.motion=pos
+				else:
+					input.stick=pos
+					if Adapter._quantize(pos)!=Vector2i.ZERO:input.aim_from_mouse=false
+				_rebase_sticks.erase(axis_name)
 			else:_until_neutral[axis_name]=true
 			get_viewport().set_input_as_handled()
 			return
