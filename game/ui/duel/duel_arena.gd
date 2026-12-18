@@ -26,6 +26,7 @@ const ASSETS := {
 	"slab_7": preload("res://art/pixel_quarry/slab_7.png"),
 	"set_bench": preload("res://art/pixel_quarry/bench.png"),
 	"set_furnace": preload("res://art/pixel_quarry/furnace.png"),
+	"set_breach_sluice": preload("res://art/pixel_quarry/breach_sluice.png"),
 	"set_gallery_inlay": preload("res://art/pixel_quarry/gallery_inlay.png"),
 	"set_fissure": preload("res://art/pixel_quarry/fissure.png"),
 	"set_crystals": preload("res://art/pixel_quarry/crystals.png"),
@@ -202,10 +203,13 @@ func _set_ops() -> Array:
 	if not art_enabled:
 		return []
 	# Set dressing only, attached to world points; actors and every telegraph are always drawn above.
+	var dressing:="set_gallery_inlay" if _gallery_detail else "set_furnace"
+	if not _gallery_detail and get_meta("campaign_breach_dressing",false) and snapshot.get("encounter")=="quarry_boss":
+		dressing="set_breach_sluice"
 	var objects: Array = [
 		["set_fissure",Vector2(-570,390),Vector2(46,23),2.0,Color.WHITE],
 		["set_fissure",Vector2(890,710),Vector2(50,24),1.0,Color(0.64,0.73,0.75)],
-		["set_gallery_inlay" if _gallery_detail else "set_furnace",Vector2(660,-440),Vector2(35,45),2.0,Color.WHITE],
+		[dressing,Vector2(660,-440),Vector2(35,45),2.0,Color.WHITE],
 		["set_crystals",Vector2(-840,550),Vector2(21,40),2.0,Color(0.77,0.90,0.87)],
 		["set_rocks",Vector2(-1040,500),Vector2(24,30),1.0,Color(0.64,0.76,0.78)],
 		["set_wreck",Vector2(1040,-690),Vector2(26,31),1.0,Color(0.71,0.77,0.79)],
