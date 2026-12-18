@@ -39,6 +39,7 @@ var _frames:Array=[]
 var _events:Array=[]
 var _board:Board
 var _status:Label
+var _placement_line:Label
 var _guide:Label
 var _menu:HFlowContainer
 var _mode_buttons:Dictionary={}
@@ -97,6 +98,7 @@ func _ready()->void:
 	_board.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	stack.add_child(_board)
 	_status=_words(stack,"",17,AMBER)
+	_placement_line=_words(stack,"",15,INK)
 	_guide=_words(stack,"",15,QUIET)
 	_words(stack,"WASD / левый стик или крестовина: движение · стрелки / правый стик: прицел · E / Y: мина · R / Start: заново · Esc / Back: выйти.",14,QUIET)
 	_sync_focus()
@@ -156,6 +158,7 @@ func _leave()->void:
 	if _closing:return
 	_closing=true
 	_clear_inputs()
+	_refresh()
 	close_requested.emit()
 	if get_tree().current_scene==self:get_tree().quit()
 
@@ -171,6 +174,7 @@ func _axis_motion(e:InputEventJoypadMotion)->void:
 	if _focused and _begun and _pilot_pad and not _need_neutral.has(role):
 		if role=="move":_controls.motion=pos
 		else:_controls.stick=pos
+	_refresh()
 	get_viewport().set_input_as_handled()
 
 func _input(e:InputEvent)->void:
@@ -232,8 +236,10 @@ func _input(e:InputEvent)->void:
 	if is_key==_pilot_pad:return
 	if is_key and code in ARROWS:
 		_arrow_keys[code]=down
+		_refresh()
 		return
 	_controls.accept_event(e)
+	_refresh()
 
 func _physics_process(dt:float)->void:
 	if _manual or not _begun or not _focused or _closing:return
@@ -242,15 +248,62 @@ func _physics_process(dt:float)->void:
 		_elapsed=fmod(_elapsed,1.0/LESSON_HZ)
 		advance_tick()
 
-func advance_tick()->bool:
-	if not _begun or not _focused or _closing or _state.outcome!="running" or _frames.size()>=LIMIT:return false
-	var f:=_controls.frame(_state,Vector2(_state.x+1,_state.y))
-	var a:=Controls._quantize(_controls.stick) if _pilot_pad else Vector2i(
+func _frame_for(inputs:Controls)->Dictionary:
+	var f:=inputs.frame(_state,Vector2(_state.x+1,_state.y))
+	var a:=Controls._quantize(inputs.stick) if _pilot_pad else Vector2i(
 		int(_arrow_keys.get(KEY_RIGHT,false))-int(_arrow_keys.get(KEY_LEFT,false)),
 		int(_arrow_keys.get(KEY_DOWN,false))-int(_arrow_keys.get(KEY_UP,false)))
 	if a==Vector2i.ZERO:a=Vector2i.RIGHT
 	f.aim_x=a.x
 	f.aim_y=a.y
+	return f
+
+# A detached view of the next legal placement command, not a forced frame:
+# Controls.frame consumes pending presses, so a private copy supplies the HUD.
+func placement_readiness()->Dictionary:
+	if not _begun or _state.is_empty():return {"why":"menu"}
+	var t:int=_state.tick+1
+	if not _focused:return {"why":"pause","tick":t}
+	if _closing or _state.outcome!="running" or _frames.size()>=LIMIT:return {"why":"finished","tick":t}
+	if t<_state.dash_until:return {"why":"dash","tick":t,"until":_state.dash_until}
+	if t<_state.mine_ready:return {"why":"cooldown","tick":t,"until":_state.mine_ready}
+	if _state.prev_action==C.PLACE:return {"why":"rearm","tick":t}
+	var live_nodes:Array=_nodes
+	if not live_nodes.is_empty() and t>=live_nodes[0].placed+Fuse.LIFETIME:live_nodes=[]
+	if (live_nodes.size()==2 and _base==Fuse.UNIQUE) or (_base==Fuse.NEUTRAL and _state.mine_placed>=0):
+		return {"why":"occupied","tick":t}
+	var shadow:=Controls.new()
+	shadow.held=_controls.held.duplicate()
+	shadow.buttons=_controls.buttons.duplicate()
+	shadow.pending=_controls.pending.duplicate()
+	shadow.motion=_controls.motion
+	shadow.stick=_controls.stick
+	var f:=_frame_for(shadow)
+	var move:=C._vector(f.move_x,f.move_y,24,17)
+	var at:=Vector2i(clampi(_state.x+move.x,-C.LIMIT,C.LIMIT),clampi(_state.y+move.y,-C.LIMIT,C.LIMIT))
+	var offset:=C._vector(f.aim_x,f.aim_y,128,91)
+	var point:=Vector2i(clampi(at.x+offset.x,-C.LIMIT,C.LIMIT),clampi(at.y+offset.y,-C.LIMIT,C.LIMIT))
+	if _base==Fuse.UNIQUE and live_nodes.size()==1:
+		var span:int=(point-live_nodes[0].position).length_squared()
+		if span<Fuse.MIN_SPAN*Fuse.MIN_SPAN or span>Fuse.MAX_SPAN*Fuse.MAX_SPAN:
+			return {"why":"span","tick":t,"point":point}
+	return {"why":"position","tick":t,"point":point}
+
+func _placement_words(p:Dictionary)->String:
+	match p.why:
+		"pause":return "Постановка недоступна на паузе."
+		"finished":return "Постановка недоступна: сравнение завершено."
+		"dash":return "Во время рывка поставить нельзя: рывок до t%d."%p.until
+		"cooldown":return "Перезарядка постановки: не раньше t%d."%p.until
+		"rearm":return "Отпустите E / Y на один такт, затем нажмите снова."
+		"occupied":return "Ловушка уже стоит. Пока она не исчезла, новой не будет."
+		"span":return "При текущем движении и прицеле длина недопустима: нужны %d–%d ед. между узлами."%[Fuse.MIN_SPAN,Fuse.MAX_SPAN]
+		"position":return "При текущем движении и прицеле допустимая точка на t%d: (%d, %d)."%[p.tick,p.point.x,p.point.y]
+	return ""
+
+func advance_tick()->bool:
+	if not _begun or not _focused or _closing or _state.outcome!="running" or _frames.size()>=LIMIT:return false
+	var f:=_frame_for(_controls)
 	var tape:=_frames.duplicate()
 	tape.append(f)
 	var proof:=Fuse.replay(selected_offer(),tape)
@@ -262,7 +315,7 @@ func advance_tick()->bool:
 	_state=proof.state
 	_nodes=last.get("nodes",[]).duplicate(true)
 	_events.append_array(last.events.duplicate(true))
-	_aim=a
+	_aim=Vector2i(f.aim_x,f.aim_y)
 	_refresh()
 	return true
 
@@ -303,19 +356,22 @@ func _refresh()->void:
 	var chosen:="Связка" if _base==Fuse.UNIQUE else "Обычная мина"
 	if not _begun:
 		_status.text="%s  /  %s путь  ·  учебный темп 20 тактов/с"%[chosen,route]
+		_placement_line.hide()
 		_guide.text="1/2 или X: вид мины · 3/4 или Y: подсказка пути. Путь не управляет героем или боссом."
 		return
 	var hit:=0
 	for e:Dictionary in _events:
 		if e.kind=="damage" and e.target==C.ENEMY and e.skill_id in ["mine",Fuse.RULE]:hit+=e.amount
-	var clock:="Можно ставить"
+	var clock:="Ловушки на поле нет"
 	if marks.nodes.size()==1 and _base==Fuse.UNIQUE:
-		clock="Точка 1: второй узел доступен" if _state.tick+1>=_state.mine_ready else "Точка 1: второй узел с t%d"%_state.mine_ready
+		clock="Первый узел стоит один"
 	elif marks.armed_at>0:
 		clock="Взведено: контакт со следующего такта" if _state.tick==marks.armed_at \
 			else "Взведено: цель должна пересечь линию" if marks.armed and _base==Fuse.UNIQUE \
 			else "Взведено: нужен вход в круг" if marks.armed else "Взвод до t%d"%marks.armed_at
 	_status.text="%s  ·  t%d / %d  ·  %s  ·  урон ловушкой: %d  ·  HP %d"%[chosen,_state.tick,LIMIT,clock,hit,_state.hp]
+	_placement_line.text=_placement_words(placement_readiness())
+	_placement_line.show()
 	if not _focused:_guide.text="Пауза: окно не в фокусе."
 	elif _state.tick>=LIMIT or _state.outcome!="running":_guide.text="Сравнение закончено. R / Start возвращает к выбору."
 	elif _base==Fuse.UNIQUE and _state.tick<25:_guide.text="Для сравнения: прицельтесь вверх и поставьте узел; второй — вниз с t25. При установке не нужно двигаться."

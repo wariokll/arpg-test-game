@@ -292,3 +292,4 @@ ARPG_LINKED_FUSE_ROOM_ROOT="$fuse_room" XDG_DATA_HOME="$fuse_room/data" \
   2>&1 | tee "$fuse_room/viewport.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$fuse_room/viewport.log" "$fuse_room/engine.log"; then exit 1; fi
 grep -Eq '^LINKED FUSE VIEWPORT checks=[1-9][0-9]* failures=0 keyboard=43 pad=43 stock_upper=39 stock_lower=0 replay=true no_files=true$' "$fuse_room/viewport.log"
+grep -Fxq 'LINKED FUSE GUIDANCE t44=denied t49=placed neutral_edge=true dash_gate=true radial_pair=true' "$fuse_room/viewport.log"
