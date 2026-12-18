@@ -257,6 +257,28 @@ func visible_marks()->Dictionary:
 		m["shot_dir"]=Vector2(_lab.shot.delta).normalized()
 	return m
 
+# Temporal weapon slot for the next accepted frame; it does not predict
+# contacts. A held laboratory request still needs a neutral frame.
+func _next_weapon_phase()->String:
+	var body:Dictionary=_lab.body
+	var next:int=body.tick+1
+	if not _lab.shot.is_empty():return "flight"
+	if next<body.dash_until:return "dash"
+	if next<body.light_ready:return "recover"
+	if _lab.shoot_held:return "rearm"
+	return "ready"
+
+func weapon_caption()->String:
+	if not _begun:return "Enter / A: начать тренировку"
+	if not _focused:return "Пауза  ·  отпусти кнопки и стики"
+	if _lab.body.outcome!="running":return "Тренировка окончена  ·  R / Start: заново"
+	match _next_weapon_phase():
+		"flight":return "Стрела в полёте"
+		"dash":return "Рывок  ·  оружие недоступно"
+		"recover":return "Восстановление оружия"
+		"rearm":return "Выстрел: нужен новый нажим"
+	return "Оружие готово"
+
 # Display-only channel. A taut ready stance is not a windup or extra action.
 # Static mode drops only the decorative gait, never the accepted pose.
 func pixel_marks(m:Dictionary,motion:=true)->Dictionary:
@@ -272,7 +294,7 @@ func pixel_marks(m:Dictionary,motion:=true)->Dictionary:
 			facing=_art_launch_aim
 		elif _art_launch>=0 and t+1<_art_bow_ready:
 			pose="recover"
-		elif t+1>=p.light_ready:
+		elif _next_weapon_phase()=="ready":
 			pose="brace"
 	var gait:=0
 	if motion and _art_moving:
@@ -325,10 +347,6 @@ func _draw()->void:
 	for op:Array in pixels.arrow:draw_rect(op[0],op[1])
 	_word(Vector2(24,32),"СЛЕДОПЫТ  /  ВЫСТРЕЛ НА ХОДУ",22,WHITE)
 	_word(Vector2(24,62),"Здоровье: %d  ·  Элитный противник: %d  ·  Кадр: %d"%[body.hp,body.enemy_hp,body.tick],16,WHITE)
-	var status:="Стрела в полёте" if m.has("shot") else ("Оружие готово" if body.tick+1>=body.light_ready else "Восстановление оружия")
-	if not _begun:status="Enter / A: начать тренировку"
-	elif not _focused:status="Пауза  ·  отпусти кнопки и стики"
-	elif body.outcome!="running":status="Тренировка окончена  ·  R / Start: заново"
-	_word(Vector2(24,size.y-65),status,17,SHOT)
+	_word(Vector2(24,size.y-65),weapon_caption(),17,SHOT)
 	_word(Vector2(24,size.y-39),"WASD / левый стик: шаг    ·    Стрелки / правый стик: прицел",15,WHITE)
 	_word(Vector2(24,size.y-16),"E / Y: выстрел   ·   F / A: удар   ·   Space / B: рывок   ·   R / Start: заново   ·   Esc / Back: выйти",13,WHITE)

@@ -289,6 +289,38 @@ func radial_pairs(room:Control)->bool:
 	ok=ck(last_motion(room)==Vector2i(1,-1) and last_aim(room)==Vector2i(1,-1),"second blur and full neutral while away rebases both sticks cleanly") and ok
 	return replay_ok(room,"paired radial focus samples") and ok
 
+func dash_weapon_route(room:Control,block_tick:int)->bool:
+	key_pair(KEY_ENTER)
+	key_pair(KEY_SPACE)
+	if not roll(room,1):return false
+	var body:Dictionary=room.lab_state().body
+	var pose:Dictionary=room.pixel_marks(room.visible_marks())
+	if not ck(body.tick==1 and body.light_ready<=2 and body.dash_until==4 and pose.pose=="carry"
+			and pose.arrow.is_empty() and room.weapon_caption()=="Рывок  ·  оружие недоступно",
+		"actual Dash locks the next weapon frame without a false brace"):return false
+	if block_tick==3 and not roll(room,1):return false
+	key_pair(KEY_E)
+	if not roll(room,1):return false
+	var event:Dictionary=room.accepted_events().back()
+	pose=room.pixel_marks(room.visible_marks())
+	if not ck(event.kind=="blocked" and event.effect_id=="weapon_busy" and event.skill_id=="pathfinder_shot"
+			and event.tick==block_tick and pose.pose=="carry" and pose.arrow.is_empty()
+			and room.weapon_caption()==("Рывок  ·  оружие недоступно" if block_tick==2 else "Выстрел: нужен новый нажим"),
+		"blocked real E must not paint a release or a false immediate retry"):return false
+	if not roll(room,1):return false
+	body=room.lab_state().body
+	pose=room.pixel_marks(room.visible_marks())
+	if not ck(body.tick==block_tick+1 and body.tick+1>=body.dash_until and not room.lab_state().shoot_held
+			and pose.pose=="brace" and pose.arrow.is_empty() and room.weapon_caption()=="Оружие готово",
+		"neutral frame and the exclusive Dash boundary restore readiness"):return false
+	key_pair(KEY_E)
+	if not roll(room,1):return false
+	event=room.accepted_events().back()
+	pose=room.pixel_marks(room.visible_marks())
+	return ck(event.kind=="launch" and event.skill_id=="pathfinder_shot" and event.tick==block_tick+2
+		and pose.pose=="release" and not pose.arrow.is_empty() and room.weapon_caption()=="Стрела в полёте",
+		"first fresh post-Dash E truly launches without changing Lab timing") and replay_ok(room,"Dash weapon readiness")
+
 func boundary_route(room:Control)->bool:
 	key_pair(KEY_ENTER)
 	var at_center:Dictionary=room.visible_marks()
@@ -376,8 +408,17 @@ func _test()->void:
 	await process_frame
 	var edge_ok:=await boundary_route(boundary)
 	boundary.free()
+	var dash_ok:=true
+	for block_tick:int in [2,3]:
+		var dash:=new_room()
+		if not ck(dash!=null,"mount the separate Dash weapon viewport"):
+			quit(1)
+			return
+		await process_frame
+		dash_ok=dash_weapon_route(dash,block_tick) and dash_ok
+		dash.free()
 	ck(tree(user)==before and not before.has("unsafe"),"no file in fresh app-data created or changed by movement, reset or exit")
-	good=good and focus_ok and edge_ok
+	good=good and focus_ok and edge_ok and dash_ok
 	if good and bad==0:
 		print("PATHFINDER ROOM VIEWPORT checks=%d failures=0 keyboard_shot=26 pad_shot=26 pad_light=38 replay=true no_files=true"%checks)
 	else:
