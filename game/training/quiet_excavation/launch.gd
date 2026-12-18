@@ -1,5 +1,6 @@
 extends SceneTree
 const Room=preload("./room.gd")
+const Replay=preload("./replay.gd")
 var checks:=0
 var bad:=0
 var closes:=0
@@ -98,6 +99,8 @@ func run()->void:
 	tap_key(KEY_ENTER)
 	tap_key(KEY_ENTER)
 	var paid:Dictionary=a.view()
+	var paid_proof:Dictionary=a.verified_result()
+	ck(paid_proof.ok and paid_proof.state==a.s and paid_proof==a.verified_result() and paid_proof.events.count([6,["extracted","cache_crate"]])==1,"paid replay from actual input; validation does not issue another event")
 	ck(paid.t==6 and paid.canvas.cargo=="extracted" and paid.canvas.hp==12 and not paid.canvas.gate and paid.canvas.charge==4,"paid path")
 	var copy:Dictionary=a.view()
 	copy.canvas.cargo="at_cache"
@@ -113,13 +116,47 @@ func run()->void:
 	swing(b,"drop:",true)
 	swing(b,"take:cache_crate",true)
 	swing(b,"walk:lift_base",true)
+	ck(b._walk_target(b.view()).is_empty(),"Lift is not a map destination")
 	swing(b,"lift:",true)
 	ck(b.view().canvas.gate and b.view().canvas.g=="grate_top","free lift moves guard")
+	var at_lift:Dictionary=b.view()
+	ck(b._walk_target(at_lift)=="crossing","default action shows its actual crossing")
+	tap_key(KEY_DOWN)
+	ck(b._walk_target(b.view())=="cover_e" and b.view().t==at_lift.t and b.view().canvas==at_lift.canvas,"keyboard points to upper cover without moving")
+	tap_pad(JOY_BUTTON_DPAD_DOWN)
+	ck(b._walk_target(b.view()).is_empty() and b.view().t==at_lift.t,"Wait has no map destination")
+	tap_pad(JOY_BUTTON_DPAD_UP)
+	ck(b._walk_target(b.view())=="cover_e","pad restores visible target")
+	var disabled:Dictionary=b.view()
+	disabled.actions[disabled.selection].enabled=false
+	ck(b._walk_target(disabled).is_empty() and b._walk_target(b.view())=="cover_e","disabled presentation has no destination and does not change board")
 	swing(b,"walk:cover_e",true)
 	swing(b,"walk:cover_w",true)
 	swing(b,"walk:exit",true)
 	swing(b,"exit:cache_crate",true)
 	var free:Dictionary=b.view()
 	ck(free.t==9 and free.canvas.hp==12 and free.canvas.cargo=="extracted" and free.canvas.charge==6 and free.canvas.gate,"free path")
+	var proof:Dictionary=b.verified_result()
+	var packet:Dictionary=b.audit_packet()
+	var verifier:=Replay.new(2)
+	ck(proof.ok and verifier.validate(packet)==proof and proof.state==b.s and proof.events.count([9,["extracted","cache_crate"]])==1,"free replay from actual input")
+	var missing:=packet.duplicate(true)
+	missing.frames.remove_at(2)
+	for i:int in range(missing.frames.size()):missing.frames[i][0]=i+1
+	ck(verifier.validate(missing)=={"ok":false,"error":"transition","t":8,"events":[]},"legal shorter route cannot extract without Take")
+	var spoof:=packet.duplicate(true)
+	spoof["events"]=[[9,["extracted","cache_crate"]]]
+	ck(verifier.validate(spoof).error=="packet_shape","packet cannot supply events")
+	var suffix:=packet.duplicate(true)
+	suffix.frames.append([10,"exit","cache_crate"])
+	ck(verifier.validate(suffix)=={"ok":false,"error":"terminal_suffix","t":9,"events":[]},"blocking second terminal after exit")
+	ck(Replay.new(71).validate(packet).error=="scope","foreign attempt denied")
+	var changed:=packet.duplicate(true)
+	changed.frames[0][0]=1.0
+	ck(verifier.validate(changed).error=="frame_shape","typed tick")
+	var prefix:=packet.duplicate(true)
+	prefix.frames.pop_back()
+	ck(verifier.validate(prefix).error=="nonterminal","prefix not a terminal")
+	ck(verifier.validate(b.audit_packet())==proof and b.s==proof.state and b.audit_packet().frames.size()==9,"bad packets do not mutate source")
 	print("QUIET PLAYABLE ",checks," ",bad," paid=",paid.t," lift=",free.t)
 	quit(int(bad!=0))
