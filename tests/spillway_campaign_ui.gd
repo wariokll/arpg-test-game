@@ -10,10 +10,8 @@ class FixedHub extends Hub:
 		return "05000000040000000000000000000000".hex_decode()
 
 class FixedCandidate extends Candidate:
-	func _make_desk()->Control:
-		var b:=super._make_desk()
+	func _prepare_crossing_desk(b:Control)->void:
 		if session is Water:b.set_script(FixedHub)
-		return b
 
 func wait_ui()->void:
 	for i:int in range(3):await process_frame
@@ -89,12 +87,13 @@ func create_and_leave(slot:String)->bool:
 	var beacon:Dictionary=host.session.view()
 	press("item_"+str(beacon.offers[0].instance_id))
 	press("accept")
-	if not check(viewport_focus("room_spillway"),"new route advertises actual water branch"):return false
+	if not check(viewport_focus("room_spillway") and host.desk._buttons.room_spillway.text.contains("Водная переправа"),"new route advertises actual water branch"):return false
 	press_key(KEY_ENTER)
 	await wait_ui()
 	var disk:=manifest(slot)
 	var water:Dictionary=host.session.crossing_ticket()
-	if not check(disk.ok and focus_is(Candidate.CROSSING_ROW) and not water.is_empty() and host.session.challenge_ticket().is_empty(),"entered crossing without legacy battle"):return false
+	if not check(disk.ok and focus_is(Candidate.CROSSING_ROW) and not water.is_empty() and host.session.challenge_ticket().is_empty(),
+		"entered crossing without legacy battle: phase=%s focus=%s available=%s crossing=%s battle=%s" % [host.desk._stage,root.gui_get_focus_owner(),host.desk.campaign_crossing_available,not water.is_empty(),not host.session.challenge_ticket().is_empty()]):return false
 	press_key(KEY_ENTER)
 	await wait_ui()
 	var room_view:Control=host._crossing

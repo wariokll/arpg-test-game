@@ -75,10 +75,14 @@ func _open_profile(dir:String)->Dictionary:
 
 func _make_desk()->Control:
 	var view:=super._make_desk()
+	_prepare_crossing_desk(view)
 	if session is Water:
 		view.campaign_crossing_available=true
 		view.crossing_requested.connect(_open_crossing)
 	return view
+
+func _prepare_crossing_desk(_view:Control)->void:
+	pass
 
 func _open_crossing(ticket:Dictionary,seat:int)->void:
 	if not session is Water or is_instance_valid(_crossing) or is_instance_valid(active_duel) or is_instance_valid(_practice) \
