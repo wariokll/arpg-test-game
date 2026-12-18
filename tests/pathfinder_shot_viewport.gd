@@ -82,6 +82,19 @@ func tree(path:String,depth:=0)->Dictionary:
 		out[name+"/"]=tree(path.path_join(name),depth+1)
 	return out
 
+func art_inside(ops:Array,area:Rect2)->bool:
+	for op:Array in ops:
+		var r:Rect2=op[0]
+		if not r.has_area() or not area.grow(0.001).encloses(r):return false
+	return true
+
+func projectile_within_tip(ops:Array,at:Vector2,dir:Vector2)->bool:
+	for op:Array in ops:
+		var r:Rect2=op[0]
+		for pt:Vector2 in [r.position,Vector2(r.end.x,r.position.y),Vector2(r.position.x,r.end.y),r.end]:
+			if (pt-at).dot(dir)>1.415:return false
+	return true
+
 func keyboard_route(room:Control)->bool:
 	joy_pair(JOY_BUTTON_A,2)
 	if not ck(not room.advance_tick(),"foreign pad cannot start keyboard room"):return false
@@ -90,6 +103,9 @@ func keyboard_route(room:Control)->bool:
 	if not ck(not room.advance_tick(),"held/echo confirm starts no tick"):return false
 	key(KEY_ENTER,false)
 	if not roll(room,20):return false
+	var still:Dictionary=room.pixel_marks(room.visible_marks())
+	if not ck(still.pose=="brace" and still.gait==0 and not still.hero.is_empty() and still.arrow.is_empty(),
+		"ready bow stance is readable without indicating an unconfirmed projectile"):return false
 	key(KEY_A,true)
 	key(KEY_RIGHT,true)
 	key(KEY_E,true)
@@ -100,6 +116,13 @@ func keyboard_route(room:Control)->bool:
 		and birth.aim_world==Vector2i.RIGHT and birth.shot_world==Vector2i(-24,0)
 		and birth.hero==birth.shot and birth.aim_to.x>birth.hero.x,
 		"keyboard moves left while aiming and drawing right, then draws a real launch"):return false
+	var birth_art:Dictionary=room.pixel_marks(birth)
+	var static_art:Dictionary=room.pixel_marks(birth,false)
+	if not ck(birth_art.pose=="release" and birth_art.facing==Vector2i.RIGHT and birth_art.gait!=0
+			and static_art.gait==0 and static_art.hero!=birth_art.hero and static_art.pose==birth_art.pose
+			and static_art.arrow==birth_art.arrow and not birth_art.arrow.is_empty()
+			and projectile_within_tip(birth_art.arrow,birth.shot,birth.shot_dir),
+		"launch chooses the release cel; static art drops only decorative foot motion"):return false
 	await process_frame
 	key(KEY_E,false)
 	key(KEY_RIGHT,false)
@@ -109,12 +132,21 @@ func keyboard_route(room:Control)->bool:
 	if not ck(flying.aim_world==Vector2i.UP and flying.aim_to.y<flying.hero.y
 		and flying.shot_world==Vector2i(48,0) and flying.shot.x>flying.hero.x and flying.shot_dir==Vector2.RIGHT,
 		"drawn aim follows the new direction, while the actual drawn projectile stays on its launch line"):return false
+	var held_release:Dictionary=room.pixel_marks(flying)
+	if not ck(held_release.pose=="release" and held_release.facing==Vector2i.RIGHT
+			and projectile_within_tip(held_release.arrow,flying.shot,Vector2.RIGHT),
+		"visual follow-through holds the actual release direction while player aim already moved"):return false
 	await process_frame
-	if not roll(room,4):return false
+	if not roll(room,1):return false
+	var recover:Dictionary=room.pixel_marks(room.visible_marks())
+	if not ck(recover.pose=="recover" and recover.facing==Vector2i.UP and recover.hero!=held_release.hero,
+		"bow lowers during the accepted weapon recovery; no extra windup was added"):return false
+	if not roll(room,3):return false
 	key(KEY_A,false)
 	key(KEY_UP,false)
 	return ck(hits(room,"pathfinder_shot")==[26] and room.lab_state().body.hp==12
-		and not room.visible_marks().has("shot"),"keyboard shot really hits at t26 and the marker disappears") and replay_ok(room,"keyboard moving shot")
+		and not room.visible_marks().has("shot") and room.pixel_marks(room.visible_marks()).arrow.is_empty(),
+		"keyboard shot really hits at t26 and the pixel arrow disappears") and replay_ok(room,"keyboard moving shot")
 
 func pad_route(room:Control)->bool:
 	key_pair(KEY_R)
@@ -131,8 +163,10 @@ func pad_route(room:Control)->bool:
 	if not roll(room,6):return false
 	if not ck(hits(room,"pathfinder_shot")==[26] and room.lab_state().body.x==-144 and room.lab_state().body.hp==12,
 		"bound pad steers, aims and fires Y at the same actual enemy"):return false
+	var art_before_blur:Dictionary=room.pixel_marks(room.visible_marks())
 	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
-	if not ck(not room.advance_tick() and room.accepted_frames().size()==26,"blur freezes the actor and replay clock"):return false
+	if not ck(not room.advance_tick() and room.accepted_frames().size()==26
+			and room.pixel_marks(room.visible_marks())==art_before_blur,"blur freezes the actor, artwork and replay clock"):return false
 	joy(JOY_BUTTON_Y,false,3)
 	axis(JOY_AXIS_LEFT_X,0.0,3)
 	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
@@ -141,7 +175,9 @@ func pad_route(room:Control)->bool:
 	if not roll(room,11):return false
 	var last:Dictionary=room.accepted_frames().back()
 	var launches:Array=room.accepted_events().filter(func(e:Dictionary)->bool: return e.kind=="launch" and e.skill_id=="pathfinder_shot")
-	if not ck(not last.shoot and last.move_x==0 and room.lab_state().body.x==-144 and launches.size()==1,
+	var late_art:Dictionary=room.pixel_marks(room.visible_marks())
+	if not ck(not last.shoot and last.move_x==0 and room.lab_state().body.x==-144 and launches.size()==1
+			and late_art.pose=="brace" and late_art.arrow.is_empty(),
 		"no phantom shot after recovery or stale axis after focus restoration"):return false
 	joy(JOY_BUTTON_Y,false)
 	axis(JOY_AXIS_LEFT_X,0.0)
@@ -155,8 +191,10 @@ func pad_route(room:Control)->bool:
 	joy(JOY_BUTTON_START,false,3)
 	if not ck(room.accepted_frames().size()==38,"foreign pad cannot reset"):return false
 	joy(JOY_BUTTON_START,false)
+	var fresh_art:Dictionary=room.pixel_marks(room.visible_marks())
 	return ck(room.accepted_frames().is_empty() and room.accepted_events().is_empty() and room.lab_state()==Lab.start()
-		and not room.advance_tick(),"own reset returns the exact fresh t0 domain with no in-flight state")
+		and fresh_art.pose=="carry" and fresh_art.gait==0 and fresh_art.arrow.is_empty()
+		and not room.advance_tick(),"own reset clears all effect cels and returns to the exact fresh t0 domain")
 
 func normal_route(room:Control)->bool:
 	joy_pair(JOY_BUTTON_A)
@@ -279,6 +317,13 @@ func boundary_route(room:Control)->bool:
 		"actual right boundary is drawn at the projection of C.LIMIT, not the viewport frame") and ok
 	ok=ck(is_equal_approx(m.aim_to.x,edge) and is_equal_approx(m.aim_to.y-m.hero.y,edge-m.hero.x),
 		"diagonal aim stops at the actual wall, with no phantom off-arena direction marker") and ok
+	var art:Dictionary=room.pixel_marks(m)
+	var unclipped:Dictionary=m.duplicate(true)
+	var area:Rect2=m.arena_clip
+	unclipped.arena_clip=area.grow(64)
+	ok=ck(not art.hero.is_empty() and not art.arrow.is_empty() and art_inside(art.hero,area)
+		and art_inside(art.arrow,area) and projectile_within_tip(art.arrow,m.shot,m.shot_dir)
+		and art.hero!=room.pixel_marks(unclipped).hero,"pixel cels really clip at the projected physical edge") and ok
 	await process_frame
 	if not roll(room,1):return false
 	key(KEY_W,false)
