@@ -321,6 +321,57 @@ func dash_weapon_route(room:Control,block_tick:int)->bool:
 		and pose.pose=="release" and not pose.arrow.is_empty() and room.weapon_caption()=="Стрела в полёте",
 		"first fresh post-Dash E truly launches without changing Lab timing") and replay_ok(room,"Dash weapon readiness")
 
+func final_weapon_route(room:Control)->bool:
+	key_pair(KEY_ENTER)
+	var held:Key=KEY_NONE
+	# Legal survival input, not a manufactured late snapshot. During each
+	# committed warning, walk across its narrow horizontal extent.
+	for t:int in range(1,C.MAX_TICK):
+		var body:Dictionary=room.lab_state().body
+		var desired:Key=KEY_NONE
+		if t>=C.MAX_TICK-20:
+			desired=KEY_D # The actual close-range Light comparison at the end.
+		elif body.phase=="warning":
+			var target_x:=144 if body.strike_x==0 else 0
+			if body.x<target_x:desired=KEY_D
+			elif body.x>target_x:desired=KEY_A
+		if held!=desired:
+			if held!=KEY_NONE:key(held,false)
+			if desired!=KEY_NONE:key(desired,true)
+			held=desired
+		if not room.advance_tick():return ck(false,"accepted terminal-prefix input t=%d"%t)
+		if t==C.MAX_TICK-2:
+			var allowed:Dictionary=room.accepted_frames().back().duplicate()
+			allowed.tick+=1
+			allowed.shoot=true
+			var release:=Lab.step(room.lab_state(),allowed)
+			if not ck(room.weapon_caption()=="Оружие готово" and room.pixel_marks(room.visible_marks()).pose=="brace"
+					and release.ok and release.events.any(func(e:Dictionary)->bool: return e.kind=="launch" and e.tick==C.MAX_TICK-1),
+				"last legal bow frame remains available; tested on a detached fork"):return false
+	if held!=KEY_NONE:key(held,false)
+	var before:Dictionary=room.lab_state()
+	if not ck(before.body.tick==C.MAX_TICK-1 and before.body.hp==12 and before.body.outcome=="running"
+			and Vector2i(before.body.x,before.body.enemy_x)==Vector2i(480,648)
+			and room.pixel_marks(room.visible_marks()).pose=="carry"
+			and room.weapon_caption()=="Последний такт  ·  новый выстрел недоступен",
+		"living penultimate viewport frame no longer promises a fresh arrow"):return false
+	var light_frame:Dictionary=room.accepted_frames().back().duplicate()
+	light_frame.tick=C.MAX_TICK
+	light_frame.move_x=0
+	light_frame.action_bits=C.LIGHT
+	var light:=Lab.step(before,light_frame)
+	if not ck(light.ok and light.state.body.outcome=="draw" and light.state.body.hp==12
+			and light.state.body.enemy_hp==before.body.enemy_hp-1
+			and light.events.any(func(e:Dictionary)->bool: return e.kind=="damage" and e.skill_id=="light" and e.tick==C.MAX_TICK),
+		"ordinary Light still lands before the terminal on the exact same accepted state"):return false
+	key_pair(KEY_E)
+	if not roll(room,1):return false
+	return ck(room.accepted_frames().back().shoot and room.lab_state().body.tick==C.MAX_TICK
+		and room.lab_state().body.outcome=="draw" and room.lab_state().body.hp==12
+		and room.lab_state().body.enemy_hp==before.body.enemy_hp and room.pixel_marks(room.visible_marks()).arrow.is_empty()
+		and not room.accepted_events().any(func(e:Dictionary)->bool: return e.kind=="launch" and e.skill_id=="pathfinder_shot"),
+		"real E on the Core terminal frame cannot launch or display a projectile") and replay_ok(room,"actual final-tick survival tape")
+
 func boundary_route(room:Control)->bool:
 	key_pair(KEY_ENTER)
 	var at_center:Dictionary=room.visible_marks()
@@ -417,8 +468,15 @@ func _test()->void:
 		await process_frame
 		dash_ok=dash_weapon_route(dash,block_tick) and dash_ok
 		dash.free()
+	var final_room:=new_room()
+	if not ck(final_room!=null,"mount the separate final weapon viewport"):
+		quit(1)
+		return
+	await process_frame
+	var final_ok:=final_weapon_route(final_room)
+	final_room.free()
 	ck(tree(user)==before and not before.has("unsafe"),"no file in fresh app-data created or changed by movement, reset or exit")
-	good=good and focus_ok and edge_ok and dash_ok
+	good=good and focus_ok and edge_ok and dash_ok and final_ok
 	if good and bad==0:
 		print("PATHFINDER ROOM VIEWPORT checks=%d failures=0 keyboard_shot=26 pad_shot=26 pad_light=38 replay=true no_files=true"%checks)
 	else:

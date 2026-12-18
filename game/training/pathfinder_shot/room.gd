@@ -262,6 +262,8 @@ func visible_marks()->Dictionary:
 func _next_weapon_phase()->String:
 	var body:Dictionary=_lab.body
 	var next:int=body.tick+1
+	# Lab returns the Core terminal before it can create a new projectile.
+	if next>=C.MAX_TICK:return "last"
 	if not _lab.shot.is_empty():return "flight"
 	if next<body.dash_until:return "dash"
 	if next<body.light_ready:return "recover"
@@ -273,6 +275,7 @@ func weapon_caption()->String:
 	if not _focused:return "Пауза  ·  отпусти кнопки и стики"
 	if _lab.body.outcome!="running":return "Тренировка окончена  ·  R / Start: заново"
 	match _next_weapon_phase():
+		"last":return "Последний такт  ·  новый выстрел недоступен"
 		"flight":return "Стрела в полёте"
 		"dash":return "Рывок  ·  оружие недоступно"
 		"recover":return "Восстановление оружия"
