@@ -218,16 +218,16 @@ ui_user="$water_ui/data/godot/app_userdata/ARPG Test Game"
 mkdir -p "$ui_user/quarry_campaign"
 cp -a -- "$stock_in" "$ui_user/expedition_v2"
 cp -a -- "$archive_in" "$ui_user/quarry_campaign/ward_study_campaign"
-for mode in create resume probe race focus arena arena_cold settle_boss settled_boss; do
+for mode in create resume probe race focus attempt arena arena_cold settle_boss settled_boss; do
   ui_data="$water_ui/data"
   if [[ "$mode" == resume ]]; then
     # Freeze A/B's real crossing entrance before the ordinary success lane advances.
-    for water_fork in race focus; do
+    for water_fork in race focus attempt; do
       fork_home="$water_ui/$water_fork-data/godot/app_userdata/ARPG Test Game/quarry_crossing"
       mkdir -p "$fork_home"
       cp -a -- "$ui_user/quarry_crossing/water_crossing_v1" "$fork_home/water_crossing_v1"
     done
-  elif [[ "$mode" == race || "$mode" == focus ]]; then
+  elif [[ "$mode" == race || "$mode" == focus || "$mode" == attempt ]]; then
     ui_data="$water_ui/$mode-data"
   fi
   ARPG_WATER_UI_ROOT="$water_ui" HOME="$water_ui/home" \

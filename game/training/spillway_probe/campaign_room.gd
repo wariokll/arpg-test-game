@@ -3,7 +3,7 @@ extends "res://training/spillway_probe/camp.gd"
 signal reached_crossing
 var _signalled:=false
 const STOCK_MOVE_HINT := "WASD / стрелки или стик / крестовина: движение · Пробел / B: рывок"
-const BLUR_KEYS := [KEY_ENTER,KEY_ESCAPE,KEY_SPACE,KEY_W,KEY_A,KEY_S,KEY_D,KEY_UP,KEY_LEFT,KEY_DOWN,KEY_RIGHT]
+const BLUR_KEYS := [KEY_ENTER,KEY_KP_ENTER,KEY_ESCAPE,KEY_SPACE,KEY_W,KEY_A,KEY_S,KEY_D,KEY_UP,KEY_LEFT,KEY_DOWN,KEY_RIGHT]
 const BLUR_BUTTONS := [JOY_BUTTON_A,JOY_BUTTON_B,JOY_BUTTON_BACK,JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_RIGHT]
 const STICK_DEADZONE := 0.3 # Same radial threshold as the inherited input adapter.
 var _window_blurred := false
@@ -13,6 +13,10 @@ var _until_release := {}
 var _sticks := {"move":Vector2.ZERO,"aim":Vector2.ZERO}
 var _until_neutral := {}
 var _rebase_sticks := {}
+var _failure_panel:CenterContainer
+var _failure_retry:Button
+var _failure_route:Button
+var _failure_owners:Dictionary={}
 
 
 # The west/east shapes are repeated as an illustration, not flow direction.
@@ -116,6 +120,7 @@ func _notification(what:int)->void:
 		NOTIFICATION_APPLICATION_FOCUS_IN: _app_blurred=false
 	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		for id in _physical:_until_release[id]=true
+		_failure_owners.clear()
 		for id in _sticks:
 			var sampled:Vector2=_sticks[id]
 			_rebase_sticks[id]=true
@@ -139,14 +144,20 @@ func _input(e:InputEvent)->void:
 	if not is_visible_in_tree() or closing:return
 	var id:=""
 	var code:=-1
+	var terminal:=is_instance_valid(_failure_panel)
 	if e is InputEventKey:
 		code=e.physical_keycode if e.physical_keycode!=0 else e.keycode
 		if code in BLUR_KEYS:id="key:%d:%d"%[e.device,code]
 	elif e is InputEventJoypadButton and _seat>=0 and e.device==_seat:
 		code=e.button_index
 		if code in BLUR_BUTTONS:id="pad:%d:%d"%[e.device,code]
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+		id="mouse:%d"%e.device
+	var was_down:bool=_physical.has(id)
 	if not id.is_empty():
-		if e.is_echo():return
+		if e.is_echo():
+			if terminal:get_viewport().set_input_as_handled()
+			return
 		if e.is_pressed():
 			_physical[id]=true
 			if not focused:_until_release[id]=true
@@ -168,6 +179,12 @@ func _input(e:InputEvent)->void:
 		_sticks[axis_name]=pos
 		var finite:=pos.is_finite()
 		var neutral:=finite and pos.length_squared()<STICK_DEADZONE*STICK_DEADZONE
+		if terminal:
+			_rebase_sticks[axis_name]=true
+			if neutral:_until_neutral.erase(axis_name)
+			else:_until_neutral[axis_name]=true
+			get_viewport().set_input_as_handled()
+			return
 		if _until_neutral.has(axis_name) or not focused:
 			if neutral:_until_neutral.erase(axis_name)
 			else:_until_neutral[axis_name]=true
@@ -188,6 +205,9 @@ func _input(e:InputEvent)->void:
 			else:_until_neutral[axis_name]=true
 			get_viewport().set_input_as_handled()
 			return
+	if terminal:
+		_failure_input(e,id,code,was_down)
+		return
 	super._input(e)
 
 func step()->bool:
@@ -196,4 +216,114 @@ func step()->bool:
 		_signalled=true
 		quiesce()
 		reached_crossing.emit()
+	elif advanced and state.result in ["death","timeout"]:
+		_show_failed_attempt()
 	return advanced
+
+
+func _quarantine_attempt_input()->void:
+	for id in _physical:_until_release[id]=true
+	for id in _sticks:
+		var pair:Vector2=_sticks[id]
+		_rebase_sticks[id]=true
+		if not pair.is_finite() or pair.length_squared()>=STICK_DEADZONE*STICK_DEADZONE:_until_neutral[id]=true
+	_failure_owners.clear()
+	_start_owner=""
+	armed=false
+	quiesce()
+
+func _show_failed_attempt()->void:
+	if is_instance_valid(_failure_panel):return
+	_quarantine_attempt_input()
+	_camp_exit.hide()
+	var center:=CenterContainer.new()
+	_failure_panel=center
+	center.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var card:=CampSkin.box(CampSkin.DEEP,CampSkin.AMBER,20,16)
+	card.custom_minimum_size.x=344
+	center.add_child(card)
+	var rows:=VBoxContainer.new()
+	rows.add_theme_constant_override("separation",10)
+	card.add_child(rows)
+	rows.add_child(CampSkin.label("Поток сбил вас с ног" if state.result=="death" else "Не удалось закончить переход",22))
+	var detail:=CampSkin.label("Вход сохранён. Можно повторить переход.",16,CampSkin.SOFT)
+	detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	rows.add_child(detail)
+	_failure_retry=_failure_button(rows,"Снова с начала",_retry_failed_attempt,true)
+	_failure_route=_failure_button(rows,"К маршруту",_leave_from_pointer,false)
+	for b:Button in [_failure_retry,_failure_route]:
+		var other:=_failure_route if b==_failure_retry else _failure_retry
+		b.focus_previous=b.get_path_to(other)
+		b.focus_next=b.focus_previous
+	_failure_retry.grab_focus()
+
+func _failure_button(rows:VBoxContainer,text:String,act:Callable,accent:bool)->Button:
+	var b:=Button.new()
+	b.text=text
+	b.focus_mode=Control.FOCUS_ALL
+	b.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE
+	b.custom_minimum_size.y=44
+	CampSkin.button(b,accent)
+	rows.add_child(b)
+	b.pressed.connect(act)
+	return b
+
+func _failure_input(e:InputEvent,id:String,code:int,was_down:bool)->void:
+	var confirm:=false
+	var back:=false
+	var nav:=false
+	var pointer:=e is InputEventMouseButton and not id.is_empty()
+	var target:=get_viewport().gui_get_focus_owner() as Button
+	if e is InputEventJoypadButton or e is InputEventJoypadMotion:
+		# No default GUI pad activation, even for an unpaired device/axis.
+		get_viewport().set_input_as_handled()
+		if _seat<0 or e.device!=_seat or not e is InputEventJoypadButton:return
+		confirm=code==JOY_BUTTON_A
+		back=code==JOY_BUTTON_BACK
+		nav=code in [JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT]
+	elif e is InputEventKey:
+		confirm=code in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]
+		back=code==KEY_ESCAPE
+		nav=code in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]
+	elif e is InputEventMouseButton and pointer:
+		target=null
+		for b:Button in [_failure_retry,_failure_route]:
+			if b.get_global_rect().has_point(e.position):target=b
+		confirm=true
+	if not confirm and not back and not nav:return
+	get_viewport().set_input_as_handled()
+	if not focused or id.is_empty():return
+	if nav:
+		if e.is_pressed() and not was_down:
+			var next_button:=_failure_route if target==_failure_retry else _failure_retry
+			next_button.grab_focus()
+		return
+	if back:target=_failure_route
+	var valid:=target==_failure_retry or target==_failure_route
+	if e.is_pressed():
+		if valid and not was_down:
+			if pointer:target.grab_focus()
+			_failure_owners[id]=target.get_instance_id()
+		return
+	var owner:int=_failure_owners.get(id,0)
+	_failure_owners.erase(id)
+	if valid and owner==target.get_instance_id():target.pressed.emit()
+
+func _retry_failed_attempt()->void:
+	if not focused or not is_instance_valid(_failure_panel) or state.get("result") not in ["death","timeout"]:return
+	var next:=S.initial(state.body.archetype)
+	if next.is_empty():return
+	_quarantine_attempt_input()
+	_failure_panel.hide()
+	_failure_panel.queue_free()
+	_failure_panel=null
+	_failure_retry=null
+	_failure_route=null
+	state=next
+	_accepted_frames.clear()
+	last_events=[]
+	begun=false
+	_camp_exit.show()
+	queue_redraw()

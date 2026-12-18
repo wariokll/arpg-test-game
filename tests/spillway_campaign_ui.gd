@@ -853,14 +853,103 @@ func paired_axis_resume(slot:String,disk:Dictionary)->bool:
 	return check(focus_is(Candidate.CROSSING_ROW) and not is_instance_valid(host._crossing) and manifest(slot)==disk,
 		"both directed attempts remain uncommitted at the same real entrance")
 
+
+func sink_in_water(room:Control,pad_start:bool,hold_confirm:bool)->bool:
+	if not entered(room):return false
+	if pad_start:joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	else:press_key(KEY_ENTER)
+	if not room.begun:return false
+	joy(JOY_BUTTON_DPAD_RIGHT,true,ECHO_SEAT)
+	var hit_ticks:=[]
+	for t:int in range(1,62):
+		if t==21:joy(JOY_BUTTON_DPAD_RIGHT,false,ECHO_SEAT)
+		# This A began in live play, not on the result card.
+		if t==61 and hold_confirm:joy(JOY_BUTTON_A,true,ECHO_SEAT)
+		if not room.step():return false
+		for e:Dictionary in room.last_events:
+			if e.kind=="water_hit":hit_ticks.append(e.tick)
+	var state:Dictionary=room.paint_state()
+	return check(state.tick==61 and state.hp==0 and state.result=="death" and hit_ticks==[25,61] \
+		and room.accepted_frames().size()==61 and not room.step() and not room._signalled \
+		and is_instance_valid(room._failure_panel) and room._failure_retry.text=="Снова с начала" \
+		and room._failure_route.text=="К маршруту" and root.gui_get_focus_owner()==room._failure_retry, \
+		"actual two water hits at t25/t61 produce a frozen, focused local failure card")
+
+func pointer_attempt(b:Button,down:bool)->void:
+	var at:=b.get_global_rect().get_center()
+	var e:=InputEventMouseButton.new()
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.pressed=down
+	e.position=at
+	e.global_position=at
+	root.push_input(e,true)
+
+func fresh_attempt(room:Control,unchanged_ticket:Dictionary,slot:String,disk:Dictionary)->bool:
+	return check(entered(room) and room.paint_state().hp==12 and room.paint_state().water.phase=="warning" \
+		and room.last_events.is_empty() and not room.step() and room._seat==ECHO_SEAT \
+		and not is_instance_valid(room._failure_panel) and host._crossing==room \
+		and host.session.crossing_ticket()==unchanged_ticket and manifest(slot)==disk, \
+		"retry shows the same seated arena at t0 with an empty tape and no persistence; another Start is required")
+
+func failed_attempts(slot:String)->bool:
+	var disk:=manifest(slot)
+	var room:=await open_race_room()
+	if not check(disk.ok and is_instance_valid(room),"real committed entrance for failed-attempt trial"):return false
+	var t:Dictionary=host.session.crossing_ticket()
+	var seq:int=host.session._route_seq
+	if not sink_in_water(room,true,true):return false
+	await wait_ui()
+	if not check(host._crossing_reply.is_empty() and host.session.crossing_ticket()==t and manifest(slot)==disk,
+		"literal death never submits a route receipt"):return false
+	joy_pair(JOY_BUTTON_A,0)
+	joy_pair(JOY_BUTTON_BACK,0)
+	joy_pair(JOY_BUTTON_DPAD_DOWN,0)
+	joy(JOY_BUTTON_A,true,ECHO_SEAT) # duplicate of the A held across damage
+	joy(JOY_BUTTON_A,false,0)
+	joy(JOY_BUTTON_A,false,ECHO_SEAT)
+	if not check(room.paint_state().tick==61 and root.gui_get_focus_owner()==room._failure_retry \
+		and manifest(slot)==disk,"alien pad and a held A cannot choose Retry, Back, or move focus"):return false
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	if not fresh_attempt(room,t,slot,disk):return false
+
+	if not sink_in_water(room,false,false):return false
+	await wait_ui()
+	var retry:Button=room._failure_retry
+	pointer_attempt(retry,true)
+	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	pointer_attempt(retry,false)
+	if not check(room.paint_state().tick==61 and is_instance_valid(room._failure_panel) and manifest(slot)==disk,
+			"mouse press spanning blur cannot activate a failed-attempt button"):return false
+	pointer_attempt(retry,true)
+	pointer_attempt(retry,false)
+	if not fresh_attempt(room,t,slot,disk):return false
+
+	if not sink_in_water(room,true,false):return false
+	await wait_ui()
+	key_to_room(KEY_ENTER,true)
+	room.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	room.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	key_to_room(KEY_ENTER,true)
+	key_to_room(KEY_ENTER,false)
+	if not check(room.paint_state().tick==61 and root.gui_get_focus_owner()==room._failure_retry,
+			"keyboard held Enter spanning blur cannot choose Retry"):return false
+	press_key(KEY_DOWN)
+	if not check(root.gui_get_focus_owner()==room._failure_route,"real keyboard navigator focuses the actual route button"):return false
+	press_key(KEY_ENTER)
+	await wait_ui()
+	return check(not is_instance_valid(host._crossing) and host.desk.visible and focus_is(Candidate.CROSSING_ROW) \
+		and host.session.crossing_ticket()==t and host.session._route_seq==seq and host._crossing_reply.is_empty() \
+		and manifest(slot)==disk,"keyboard selects the route, restoring exact committed entry without reward, damage or writes")
+
 func _run()->void:
 	var a:=OS.get_cmdline_user_args()
-	if a.size()!=2 or a[0] not in ["create","resume","probe","race","arena","arena_cold","settle_boss","settled_boss","focus"]:quit(2);return
+	if a.size()!=2 or a[0] not in ["create","resume","probe","race","arena","arena_cold","settle_boss","settled_boss","focus","attempt"]:quit(2);return
 	var f:=a[1].simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
 	var user:=ProjectSettings.globalize_path("user://").simplify_path()
 	if not f.is_absolute_path() or f!=OS.get_environment("ARPG_WATER_UI_ROOT") or not f.get_file().begins_with("arpg-water-ui.") \
-		or not Water._safe_chain(f) or data!=f.path_join(a[0]+"-data" if a[0] in ["race","focus"] else "data") or not user.begins_with(data+"/"):
+		or not Water._safe_chain(f) or data!=f.path_join(a[0]+"-data" if a[0] in ["race","focus","attempt"] else "data") or not user.begins_with(data+"/"):
 		quit(2);return
 	root.content_scale_size=Vector2i.ZERO
 	root.size=Vector2i(1280,720) if a[0]=="resume" else Vector2i(800,600)
@@ -872,6 +961,7 @@ func _run()->void:
 		"probe":ok=await probe_cold(slot)
 		"race":ok=await race_replay(slot)
 		"focus":ok=await focus_controls(slot)
+		"attempt":ok=await failed_attempts(slot)
 		"arena":ok=await arena_phase(slot,false)
 		"arena_cold":ok=await arena_phase(slot,true)
 		"settle_boss":ok=await settle_breach(slot)
