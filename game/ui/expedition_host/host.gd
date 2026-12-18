@@ -8,6 +8,7 @@ const PRACTICE := {
 	"fan_practice":preload("res://training/fan_drill/drill.tscn"),
 	"early_response_practice":preload("res://training/early_response/drill.tscn"),
 	"quiet_excavation_practice":preload("res://training/quiet_excavation/camp.tscn"),
+	"spillway_practice":preload("res://training/spillway_probe/camp.tscn"),
 }
 
 # Tests supply their own empty private directory before the node enters the tree.
@@ -77,9 +78,12 @@ func _open_practice(lesson: String) -> void:
 	var view: Control=PRACTICE[lesson].instantiate()
 	if lesson=="quiet_excavation_practice":
 		_quiet_attempt+=1
-		if not view.prepare_camp(_quiet_attempt,desk.quiet_practice_pad()):
+		if not view.prepare_camp(_quiet_attempt,desk.camp_practice_pad()):
 			view.free()
 			return
+	if lesson=="spillway_practice" and not view.prepare_camp(desk.camp_practice_pad()):
+		view.free()
+		return
 	_practice=view
 	_practice_source=lesson
 	# Scenes receive only presentation state and a return callback: no

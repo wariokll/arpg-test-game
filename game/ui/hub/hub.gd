@@ -209,6 +209,9 @@ func refresh(prefer := "") -> void:
 					var q:=_action("quiet_excavation_practice","Полигон · Тихая выемка · без наград",func(): practice_requested.emit("quiet_excavation_practice"))
 					q.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE
 					q.tooltip_text="Тренировка без наград. Сохранение не меняется."
+					var spill:=_action("spillway_practice","Полигон · Сброс · без наград",func(): practice_requested.emit("spillway_practice"))
+					spill.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE
+					spill.tooltip_text=q.tooltip_text
 				if is_instance_valid(visual_effects):
 					var effects:=_action("visual_effects",visual_effects.caption(),_toggle_visual_effects)
 					effects.tooltip_text=visual_effects.hint()
@@ -776,8 +779,8 @@ func restore_focus(preferred: String = "") -> void:
 # Godot's default ui_accept/ui_cancel include keyboard but not necessarily A/B.
 # Consume only while this desk owns focus; never modify project-wide InputMap.
 var _pad_latch := {}
-var _quiet_pad:=-1
-func quiet_practice_pad()->int:return _quiet_pad
+var _camp_practice_pad:=-1
+func camp_practice_pad()->int:return _camp_practice_pad
 func _input(ev: InputEvent) -> void:
 	if not ev is InputEventJoypadButton or ev.button_index not in [JOY_BUTTON_A, JOY_BUTTON_B]: return
 	var b: Control = get_viewport().gui_get_focus_owner()
@@ -792,9 +795,9 @@ func _input(ev: InputEvent) -> void:
 	if _pad_latch.get(id,[]) != [b.get_instance_id(),_epoch]: return
 	_pad_latch.erase(id)
 	if ev.button_index == JOY_BUTTON_A and not b.disabled:
-		if b.get_meta("hub_id","")=="quiet_excavation_practice":_quiet_pad=ev.device
+		if b.get_meta("hub_id","") in ["quiet_excavation_practice","spillway_practice"]:_camp_practice_pad=ev.device
 		b.pressed.emit()
-		_quiet_pad=-1
+		_camp_practice_pad=-1
 	elif ev.button_index == JOY_BUTTON_B:
 		_go_back()
 
