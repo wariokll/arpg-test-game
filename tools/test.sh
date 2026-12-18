@@ -169,3 +169,17 @@ grep -Fxq 'EARNED HEART PAIRED PREFIX PASS' "$run/earned-heart-paired.log"
 
 echo_root="$(mktemp -d "$run/arpg-echo-result.XXXXXXXX")"
 GODOT_BIN="$godot" bash "$root/tests/ordinary_echo_result.sh" "$echo_root" "$evidence"
+
+
+water_root="$(mktemp -d "$run/arpg-water-journal.XXXXXXXX")"
+mkdir -p "$water_root"/{data,home,config,cache,tmp}
+for water_phase in record settle cold; do
+  ARPG_WATER_PROOF_ROOT="$water_root" HOME="$water_root/home" \
+    XDG_DATA_HOME="$water_root/data" XDG_CONFIG_HOME="$water_root/config" \
+    XDG_CACHE_HOME="$water_root/cache" TMPDIR="$water_root/tmp" \
+    timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
+    --script "$root/tests/spillway_campaign_journal.gd" -- "$water_phase" "$water_root" \
+    2>&1 | tee "$water_root/$water_phase.log"
+  if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$water_root/$water_phase.log"; then exit 1; fi
+  grep -Eq "^SPILLWAY CAMPAIGN JOURNAL $water_phase checks=[1-9][0-9]* failures=0$" "$water_root/$water_phase.log"
+done
