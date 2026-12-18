@@ -276,3 +276,8 @@ ARPG_PATHFINDER_ROOM_ROOT="$pathfinder_room" XDG_DATA_HOME="$pathfinder_room/dat
   2>&1 | tee "$pathfinder_room/viewport.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$pathfinder_room/viewport.log" "$pathfinder_room/engine.log"; then exit 1; fi
 grep -Eq '^PATHFINDER ROOM VIEWPORT checks=[1-9][0-9]* failures=0 keyboard_shot=26 pad_shot=26 pad_light=38 replay=true no_files=true$' "$pathfinder_room/viewport.log"
+
+# Source-only prototype: a replace-not-add trap modifier, no profile or Main.
+"$godot" --headless --path "$root/game" --script "$root/tests/linked_fuse.gd" 2>&1 | tee "$run/linked-fuse.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/linked-fuse.log"; then exit 1; fi
+grep -Eq '^LINKED FUSE LAB checks=[1-9][0-9]* failures=0$' "$run/linked-fuse.log"
