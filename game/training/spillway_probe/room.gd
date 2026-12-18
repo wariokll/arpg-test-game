@@ -158,13 +158,22 @@ func _spill_bed(r:Rect2,kind:String)->void:
 				draw_rect(Rect2(x,y,7,2),Color("#aac1be"))
 				draw_rect(Rect2(x+4,y+2,8,2),Color("#748f9a"))
 
+func _room_caption()->String:
+	return "СБРОС  /  УЧЕБНЫЙ ПЕРЕХОД"
+
+func _room_footer()->String:
+	return "Esc / Back: выйти из тренировки"
+
+func _room_start()->String:
+	return "Enter / A: начать переход"
+
 func _draw()->void:
 	var fit:=minf(size.x/800.0,size.y/600.0)
 	var a:=paint_state()
 	if fit<=0 or a.is_empty():return
 	draw_set_transform((size-Vector2(800,600)*fit)*0.5,0,Vector2.ONE*fit)
 	draw_rect(Rect2(0,0,800,600),Color("#151d27"))
-	word(Vector2(24,43),"СБРОС  /  УЧЕБНЫЙ ПЕРЕХОД",25)
+	word(Vector2(24,43),_room_caption(),25)
 	word(Vector2(24,78),"Выйдите через восточную арку. Поток можно переждать или обойти.",18)
 	var br:=Rect2(world(-S.HALF_X,-S.HALF_Y),world(S.HALF_X,S.HALF_Y)-world(-S.HALF_X,-S.HALF_Y))
 	draw_rect(br,FLOOR)
@@ -182,7 +191,7 @@ func _draw()->void:
 	var phase:String={"warning":"Уровень воды растёт","active":"Поток!","calm":"Пауза между волнами"}.get(a.water.phase,"")
 	word(Vector2(24,420),"Здоровье: %s    Рывок: %s    %s"%[a.hp,"готов" if a.tick+1>=a.dash_ready else "восстанавливается",phase])
 	var status: String={"crossed":"Арка достигнута","death":"Поток сбил вас с ног","timeout":"Переход не завершён"}.get(a.result,"")
-	if not begun:status="Enter / A: начать переход"
+	if not begun:status=_room_start()
 	if not status.is_empty():word(Vector2(24,467),status,21,EDGE)
 	word(Vector2(24,548),"WASD / стрелки или стик / крестовина: движение · Пробел / B: рывок",16)
-	word(Vector2(24,576),"Esc / Back: выйти из тренировки",15,EDGE)
+	word(Vector2(24,576),_room_footer(),15,EDGE)

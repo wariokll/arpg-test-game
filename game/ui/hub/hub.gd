@@ -2,6 +2,7 @@ extends Control
 ## Passive expedition desk. Caller owns the session and the combat scene.
 signal combat_requested(ticket: Dictionary)
 signal practice_requested(lesson: String)
+signal crossing_requested(ticket: Dictionary, seat: int)
 const QuarrySkin := preload("res://ui/quarry/skin.gd")
 const Folio := preload("res://ui/quarry/folio.gd")
 const ResumeNotice := preload("res://ui/quarry/battle_resume_notice.gd")
@@ -21,6 +22,7 @@ const Meta := preload("res://core/meta/expedition.gd")
 const SLOT := {"relic_1":"Реликвия I", "relic_2":"Реликвия II", "main_hand":"Основная рука", "off_hand":"Вторая рука", "head":"Голова", "body":"Корпус", "hands":"Перчатки", "feet":"Обувь"}
 const ORIGIN := {"counter":"Страж", "trapper":"Ловчий"}
 var practice_lessons_available := false
+var campaign_crossing_available := false
 var visual_effects: Object # Provided by the host; independent of the save and coordinator.
 var _session: Object
 var _snapshot := {}
@@ -156,9 +158,9 @@ func refresh(prefer := "") -> void:
 	var imprint := _label(mast,"КАРЬЕР РАЗЛОМОВ    /    ЭКСПЕДИЦИЯ",14,CYAN)
 	imprint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	imprint.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var badge: String = {"hub":"00   /   ЛАГЕРЬ","gear":"00   /   КОМПЛЕКТ","choose":"01   /   МАРШРУТ","battle":"02   /   БОЙ","offer":"03   /   МАЯК","finished":"04   /   ИТОГ"}.get(p,"—   /   НЕТ СВЯЗИ")
+	var badge: String = {"hub":"00   /   ЛАГЕРЬ","gear":"00   /   КОМПЛЕКТ","choose":"01   /   МАРШРУТ","battle":"02   /   БОЙ","crossing":"02   /   СБРОС","offer":"03   /   МАЯК","finished":"04   /   ИТОГ"}.get(p,"—   /   НЕТ СВЯЗИ")
 	_label(mast,badge,13,GOLD).autowrap_mode = TextServer.AUTOWRAP_OFF
-	var heading: String = {"hub":"Лагерь экспедиции","gear":"Подготовка к походу","choose":"Выбор пути","battle":"Боевой рубеж","offer":"Находка у маяка","finished":OUTCOME.get(s.get("outcome",""),"Итог похода")}.get(p,"Связь с лагерем")
+	var heading: String = {"hub":"Лагерь экспедиции","gear":"Подготовка к походу","choose":"Выбор пути","battle":"Боевой рубеж","crossing":"Водная переправа","offer":"Находка у маяка","finished":OUTCOME.get(s.get("outcome",""),"Итог похода")}.get(p,"Связь с лагерем")
 	if not _confirm.is_empty(): heading = "Подтверждение"
 	_label(_layout, heading,30,INK).autowrap_mode = TextServer.AUTOWRAP_OFF
 	var rule := ColorRect.new()
@@ -230,6 +232,9 @@ func refresh(prefer := "") -> void:
 				for n in s.choices:
 					var title := "%s    /    %s" % [ROOM.get(n.id,n.id),RISK.get(n.pressure,n.pressure)]
 					var hint := str(n.hint)
+					if campaign_crossing_available and n.id=="spillway":
+						title="Сброс  ·  Водная переправа"
+						hint="Перейдите по воде к Разлому. На переправе нет трофея."
 					if n.role == "evac":
 						title += "    ·    Эвакуация"
 						if not pending_names.is_empty() and n.id=="lift" and n.pressure=="none" and n.get("response")=="extract":
@@ -246,6 +251,8 @@ func refresh(prefer := "") -> void:
 					resume.disabled = true
 				var control_hint:=_battle_control_line(s.get("ticket",{}))
 				if not control_hint.is_empty():_label(_list,control_hint,17,CYAN)
+			"crossing":
+				_show_campaign_crossing(s)
 			"offer":
 				_label(_list,"Выбери один трофей: он сохранится даже при гибели. Второй останется в карьере.",19,QUIET)
 				for item in s.offers:
@@ -855,6 +862,28 @@ func _send(cmd: Dictionary) -> Dictionary:
 	refresh()
 	return result
 
+func _show_campaign_crossing(s:Dictionary)->void:
+	var t:Variant=s.get("crossing_ticket")
+	if not campaign_crossing_available or not t is Dictionary or t.is_empty():
+		_label(_list,"Переправа недоступна.",18,QUIET)
+		return
+	_label(_list,"Вход сохранён. Если прервать попытку, новый переход начнётся отсюда.",18,QUIET)
+	var b:=_action("crossing_enter","К переправе",_request_crossing.bind(t.duplicate(true)),true)
+	b.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE
+
+func _request_crossing(expected:Dictionary)->void:
+	if not campaign_crossing_available or _stage!="crossing" or not is_visible_in_tree():return
+	var current:=_state()
+	if current.get("phase")!="crossing" or current.get("crossing_ticket")!=expected:
+		refresh()
+		return
+	crossing_requested.emit(expected.duplicate(true),_camp_practice_pad)
+
+func show_crossing_return(notice:String,preferred:String)->void:
+	_notice=notice
+	refresh(preferred)
+	restore_focus(preferred)
+
 func request_combat() -> void:
 	if _snapshot.get("phase") != "battle" or not _requested.is_empty(): return
 	if _stamp(_state()) != _stamp(_snapshot):
@@ -921,7 +950,7 @@ func _input(ev: InputEvent) -> void:
 	if _pad_latch.get(id,[]) != [b.get_instance_id(),_epoch]: return
 	_pad_latch.erase(id)
 	if ev.button_index == JOY_BUTTON_A and not b.disabled:
-		if b.get_meta("hub_id","") in ["quiet_excavation_practice","spillway_practice"]:_camp_practice_pad=ev.device
+		if b.get_meta("hub_id","") in ["quiet_excavation_practice","spillway_practice","crossing_enter"]:_camp_practice_pad=ev.device
 		b.pressed.emit()
 		_camp_practice_pad=-1
 	elif ev.button_index == JOY_BUTTON_B:

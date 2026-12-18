@@ -210,3 +210,30 @@ for water_phase in fence record settle cold refuse; do
   if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$water_root/$water_phase.log"; then exit 1; fi
   grep -Eq "^SPILLWAY CAMPAIGN JOURNAL $water_phase checks=[1-9][0-9]* failures=0$" "$water_root/$water_phase.log"
 done
+
+
+water_ui="$(mktemp -d "$run/arpg-water-ui.XXXXXXXX")"
+mkdir -p "$water_ui"/{data,home,config,cache,tmp}
+ui_user="$water_ui/data/godot/app_userdata/ARPG Test Game"
+mkdir -p "$ui_user/quarry_campaign"
+cp -a -- "$stock_in" "$ui_user/expedition_v2"
+cp -a -- "$archive_in" "$ui_user/quarry_campaign/ward_study_campaign"
+for mode in create resume probe race; do
+  ui_data="$water_ui/data"
+  if [[ "$mode" == resume ]]; then
+    # Freeze A/B's real crossing entrance before the ordinary success lane advances.
+    race_home="$water_ui/race-data/godot/app_userdata/ARPG Test Game/quarry_crossing"
+    mkdir -p "$race_home"
+    cp -a -- "$ui_user/quarry_crossing/water_crossing_v1" "$race_home/water_crossing_v1"
+  elif [[ "$mode" == race ]]; then
+    ui_data="$water_ui/race-data"
+  fi
+  ARPG_WATER_UI_ROOT="$water_ui" HOME="$water_ui/home" \
+    XDG_DATA_HOME="$ui_data" XDG_CONFIG_HOME="$water_ui/config" \
+    XDG_CACHE_HOME="$water_ui/cache" TMPDIR="$water_ui/tmp" \
+    timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
+    --script "$root/tests/spillway_campaign_ui.gd" -- "$mode" "$water_ui" \
+    2>&1 | tee "$water_ui/$mode.log"
+  if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$water_ui/$mode.log"; then exit 1; fi
+  grep -Eq "^SPILLWAY CAMPAIGN UI $mode checks=[1-9][0-9]* failures=0$" "$water_ui/$mode.log"
+done
