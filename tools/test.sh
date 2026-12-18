@@ -157,3 +157,12 @@ mkdir -p "$spillway_home"/{home,appdata,config,cache,tmp}
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/camp-spillway-ordinary.log"; then exit 1; fi
 grep -Eq '^CAMP SPILLWAY ORDINARY checks=[1-9][0-9]* failures=0$' "$run/camp-spillway-ordinary.log"
 
+evidence="$(mktemp -d "$run/arpg-heart-evidence.XXXXXXXX")"
+GODOT_BIN="$godot" timeout --kill-after=5s 160s bash "$root/tests/study_ordinary_retreat_economy.sh" "$evidence"
+arm_root="$(mktemp -d "$run/arpg-heart-paired.XXXXXXXX")"
+cp -a -- "$evidence/profiles/route_boss_victory/boss_win" "$arm_root/echo"
+cp -a -- "$evidence/profiles/economy_open_1/boss_win" "$arm_root/token"
+ARPG_EARNED_PAIR_ROOT="$arm_root" timeout --kill-after=5s 90s "$godot" --headless --path "$root/game" \
+    --script "$root/tests/earned_heart_signature_pairs.gd" -- "$arm_root" 2>&1 | tee "$run/earned-heart-paired.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/earned-heart-paired.log"; then exit 1; fi
+grep -Fxq 'EARNED HEART PAIRED PREFIX PASS' "$run/earned-heart-paired.log"
