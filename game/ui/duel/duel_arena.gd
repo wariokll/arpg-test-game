@@ -5,6 +5,7 @@ const F := preload("res://art/quarry/footprint.gd")
 const Animator := preload("res://art/pixel_quarry/animator.gd")
 const WardGlyph:=preload("res://art/pixel_quarry/trail_ward_cues/presentation.gd")
 const HeartShutter:=preload("res://ui/duel/heart_shutter.gd")
+const HeartLunge:=preload("res://ui/duel/heart_lunge.gd")
 const SignatureView := preload("res://ui/duel/signature_view.gd")
 const FAN_COLD := Color("#91bfc2")
 const FAN_LIVE := Color("#80e5de")
@@ -362,6 +363,20 @@ func _campaign_shutter_pose()->String:
 		_actors[key]=cel
 	return key
 
+## Folding armor on the second half of an already accepted Phase-II lunge.
+## Same opacity, pivot and painter slot: no new threat or occlusion behavior.
+func _campaign_lunge_pose()->String:
+	if not get_meta("campaign_heart_lunge",false) or _reduced_effects or snapshot.outcome!="running" or snapshot.phase!="active":
+		return ""
+	var zone:=C.hazard(snapshot)
+	if zone.get("behavior")!="lunge" or zone.until_tick-zone.from_tick!=4 or snapshot.tick-zone.from_tick not in [2,3]:
+		return ""
+	if not _actors.has(HeartLunge.KEY):
+		var cel:=HeartLunge.make()
+		if cel==null:return ""
+		_actors[HeartLunge.KEY]=cel
+	return HeartLunge.KEY
+
 func _actor_ops(p: Vector2, enemy: bool) -> Array:
 	var ops: Array = []
 	if not enemy and (snapshot.tick < snapshot.riposte_until or snapshot.tick < snapshot.guard_until):
@@ -383,6 +398,9 @@ func _actor_ops(p: Vector2, enemy: bool) -> Array:
 	if art_enabled and enemy and alive and key=="heart_phase1" and pose=="windup":
 		var shutter:=_campaign_shutter_pose()
 		if not shutter.is_empty():posed_key=shutter
+	if art_enabled and enemy and alive and key=="heart_phase2" and pose=="attack":
+		var lunge:=_campaign_lunge_pose()
+		if not lunge.is_empty():posed_key=lunge
 	if _ordinary_elite_visual and not _reduced_effects and enemy and alive and key=="elite" and pose=="windup" \
 			and snapshot.get("outcome")=="running":
 		var danger:=C.hazard(snapshot)

@@ -197,6 +197,7 @@ func _make_duel(ticket:Dictionary)->Control:
 		view.set_meta("campaign_player_notch",true)
 		view.set_meta("campaign_breach_dressing",true)
 		view.set_meta("campaign_heart_anticipation",true)
+		view.set_meta("campaign_heart_lunge",true)
 	return view
 
 func _open_profile(dir: String) -> Dictionary:
