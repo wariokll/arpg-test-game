@@ -13,9 +13,10 @@ All outcomes start the actual T0/T1 Quarry boss with accepted, ordinary frames. 
 | Stock at lower endpoint | 6 at t39 | 0 |
 | Stock at midpoint | 0 | 0 |
 | Stock at upper endpoint | 0 | 6 at t39 |
+| Stock forward before divergence, (368,0) | 6 at t22 | 6 at t22 |
 | Coil, both endpoints (0,−128),(0,128) | 6 at t43 | 6 at t43 |
 
-This is a hedge between two future routes, not a quicker shot on the already predicted route. A different early straight advance is an explicit losing use: under the same inputs normal mine hits for six at t32; the Coil is not yet armed (t33) and registers zero. Midpoint, upper and lower stock alternatives are verified, not excluded by fixture. The sample does not rule out an adaptive late stock placement or a better location on a different route, does not claim win rates, and does not complete the duel.
+This tests a stationary preparation style, not uniquely obtainable damage. A stronger ordinary alternative delivers six even sooner: approach ten steps, place at t11 in (368,0), then withdraw ten steps before the fork. The measured setup path is 480 units with the forward stock option versus zero with the Coil; both see the same exact positions, motion, and warnings from t25 onward. For these exact two trajectories the shared lower bound is not arbitrary: the half-plane opposite the stock disk centre requires an entry where |enemy Y|≤80. The latest such position is x=292, so the disk centre needs x≥212 and the player needs x≥84 at placement (stock offset ≤128). Returning to the common fork origin adds at least the same horizontal distance. The test claims neither added exposure in this open arena nor that 480 is optimal; different pre-fork motion may change the trajectories. A different early straight advance is an explicit losing use: under the same inputs normal mine hits for six at t32; the Coil is not yet armed (t33) and registers zero. Midpoint, upper, lower and advance/withdraw stock alternatives are all allowed and measured. The sample does not rule out other suitable or adaptive stock plants, does not claim win rates, and does not complete the duel.
 
 ```sh
 godot --headless --path game --script tests/linked_fuse.gd

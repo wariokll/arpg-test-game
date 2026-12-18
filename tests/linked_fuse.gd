@@ -31,6 +31,10 @@ func tape(plan:String,lane:int,limit:=45)->Array:
 				if t<=5:f=frame(t,-1)
 				elif t==6:f=frame(t,0,0,C.PLACE)
 				elif t<=11:f=frame(t,1)
+			"forward":
+				if t<=10:f=frame(t,1)
+				elif t==11:f=frame(t,0,0,C.PLACE)
+				elif t<=21:f=frame(t,-1)
 		if lane!=0 and t>=26 and plan not in ["same_span","held"]:
 			f=frame(t,-1,lane if t<=32 else 0)
 		out.append(f)
@@ -46,6 +50,16 @@ func event(run:Dictionary,kind:String,skill:String)->Array:
 func motion(s:Dictionary)->Array:
 	return [s.x,s.y,s.enemy_x,s.enemy_y,s.phase,s.warn_tick,s.strike_x,s.strike_y,s.hp]
 
+func walked_before_fork(run:Dictionary)->int:
+	var prev:=Vector2i.ZERO
+	var distance:=0
+	for i:int in range(25):
+		var s:Dictionary=run.trace[i].state
+		var point:=Vector2i(s.x,s.y)
+		distance+=absi(point.x-prev.x)+absi(point.y-prev.y)
+		prev=point
+	return distance
+
 func side(tier:int,lane:int,unique:Dictionary,neutral:Dictionary)->bool:
 	var fs:=tape("pair",lane)
 	var link:=L.replay(unique,fs,tier)
@@ -53,11 +67,14 @@ func side(tier:int,lane:int,unique:Dictionary,neutral:Dictionary)->bool:
 	var high:=L.replay(neutral,tape("upper",lane),tier)
 	var middle_tape:=tape("midpoint",lane)
 	var middle:=L.replay(neutral,middle_tape,tier)
-	if not req(link.ok and low.ok and high.ok and middle.ok,"all four routes use actual legal Core input"):return false
+	var forward_tape:=tape("forward",lane)
+	var forward:=L.replay(neutral,forward_tape,tier)
+	if not req(link.ok and low.ok and high.ok and middle.ok and forward.ok,"all five routes use actual legal Core input"):return false
 	var linked_damage:=event(link,"damage",L.RULE)
 	var ld:=event(low,"damage","mine")
 	var hd:=event(high,"damage","mine")
 	var md:=event(middle,"damage","mine")
+	var fd:=event(forward,"damage","mine")
 	var armed:=event(link,"link_armed",L.RULE)
 	var anchors:=event(link,"link_place",L.RULE)
 	if not req(anchors.size()==2 and anchors.map(func(x:Dictionary)->int:return x.tick)==[1,25] \
@@ -75,14 +92,27 @@ func side(tier:int,lane:int,unique:Dictionary,neutral:Dictionary)->bool:
 	if not req(middle.trace[5].state.mine_placed==6 and middle.trace[5].state.mine_x==8 and middle.trace[5].state.mine_y==0 \
 			and event(middle,"armed","mine")[0].tick==14 and fs.slice(25)==middle_tape.slice(25), \
 			"midpoint alternative is legal, armed early, and has identical input after preparation"):return false
+	if not req(forward.trace[10].state.mine_placed==11 and forward.trace[10].state.mine_x==368 \
+			and fd.size()==1 and fd[0].tick==22 and fd[0].amount==6 and fs.slice(25)==forward_tape.slice(25), \
+			"allowed early forward disk hits EITHER future track faster than a link"):return false
+	if not req(walked_before_fork(forward)==480 and walked_before_fork(link)==0, \
+			"same damage can be achieved by stock, but this alternative advances and withdraws 480 units"):return false
+	# For either signed centre Y, hitting the opposite track requires a
+	# contact with |Y| <= the disk radius; find its rearmost X from real tape.
+	var min_x:=C.LIMIT
+	for cut:Dictionary in link.trace:
+		if absi(cut.state.enemy_y)<=C.MINE_RADIUS:min_x=mini(min_x,cut.state.enemy_x)
+	if not req(min_x==292 and min_x-C.MINE_RADIUS-128==84, \
+			"any preplaced disk covering both exact tracks needs at least 84 units of forward placement reach"):return false
 	for i:int in range(24,fs.size()):
 		if not req(motion(link.trace[i].state)==motion(low.trace[i].state) \
 				and motion(link.trace[i].state)==motion(high.trace[i].state) \
-				and motion(link.trace[i].state)==motion(middle.trace[i].state), \
+				and motion(link.trace[i].state)==motion(middle.trace[i].state) \
+				and motion(link.trace[i].state)==motion(forward.trace[i].state), \
 				"no change to movement, committed hazard or player HP at "+str(i+1)):return false
 	if not req(L.replay(unique,fs,tier)==link,"exact replay from allowed frames re-derives all nodes"):return false
 	print("LINKED FUSE PAIR tier=",tier," lane=",lane," stock_low=",ld.size()*6," stock_mid=",md.size()*6,
-		" stock_high=",hd.size()*6," link=6 at=43 tape=",var_to_bytes(fs).hex_encode().sha256_text())
+		" stock_high=",hd.size()*6," stock_forward=6 at=22 walked=480 link=6 at=43 walked=0 tape=",var_to_bytes(fs).hex_encode().sha256_text())
 	return true
 
 func price(tier:int,unique:Dictionary,neutral:Dictionary)->bool:
