@@ -9,10 +9,11 @@ const WardStudy := preload("res://training/ward_v1_trial/ward_kernel.gd")
 const InputAdapter := preload("res://ui/duel/duel_input.gd")
 const WardFooter := preload("res://training/ward_v1_trial/footer.gd")
 const Arena := preload("res://ui/duel/duel_arena.gd")
+const CombatHud := preload("res://ui/quarry/combat_hud.gd")
 const DT := 1.0 / C.HZ
 const ACCUM_EPS := 0.0000000001
 
-var hud := preload("res://ui/quarry/combat_hud.gd").new()
+var hud := CombatHud.new()
 var snapshot := {}
 var last_events: Array = []
 var last_frame := {}
@@ -281,7 +282,8 @@ func _sync_view() -> void:
 	if boss:
 		enemy_name.text = "Сердце шлюза"
 		title_label.text = "СЕРДЦЕ ШЛЮЗА   /   ФАЗА " + ("II" if snapshot.boss_phase == 1 else "I")
-	hud.sync(snapshot,outward)
+	var campaign_riposte:=outward and bool(get_meta("campaign_riposte_hud",false))
+	hud.sync(snapshot,outward,campaign_riposte)
 	if (snapshot.has("ward_study") or snapshot.has("trail_study")) and snapshot.outcome=="running":
 		if _ward_footer==null:_ward_footer=WardFooter.new()
 		_ward_footer.sync(instruction,snapshot,last_events,hud.pad_mode,_accepted_skill_effects)
@@ -291,7 +293,8 @@ func _sync_view() -> void:
 	if snapshot.outcome != "running":
 		state_label.text = {"victory": "Победа", "death": "Поражение", "draw": "Ничья"}[snapshot.outcome] + ("   /   Конец боя" if outward else "   /   R или Start: повторить")
 		return
-	if snapshot.tick < snapshot.riposte_until:
+	var riposte_window: bool = CombatHud.can_follow_up(snapshot) if campaign_riposte else snapshot.tick < snapshot.riposte_until
+	if riposte_window:
 		state_label.text = "КОНТРАТАКА   ·   ударьте в открывшееся окно"
 		return
 	match snapshot.phase:

@@ -193,6 +193,8 @@ func _make_desk() -> Control:
 
 func _make_duel(ticket:Dictionary)->Control:
 	var view:=super._make_duel(ticket)
+	if server_ward_study and server_profile_id==CAMPAIGN_ID and ticket.get("origin")=="counter":
+		view.set_meta("campaign_riposte_hud",true)
 	if server_ward_study and server_profile_id==CAMPAIGN_ID and ticket.get("node")=="breach" and ticket.get("encounter")=="quarry_boss":
 		view.set_meta("campaign_player_notch",true)
 		view.set_meta("campaign_breach_dressing",true)

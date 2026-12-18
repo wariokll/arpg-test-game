@@ -10,6 +10,8 @@ const DESC := {
 	"mine":["Мина","Поставьте мину на пути врага. Одновременно активна одна мина.","mine_ready",C.PLACE]
 }
 const PAD_NAMES := {JOY_BUTTON_A:"A",JOY_BUTTON_B:"B",JOY_BUTTON_X:"X",JOY_BUTTON_Y:"Y"}
+const READY_TEXT := "●  Готово"
+const REPLY_TEXT := "◆  Ответ"
 var pad_mode := false
 var health_number: Label
 var enemy_number: Label
@@ -140,11 +142,31 @@ func observe_input(event: InputEvent) -> void:
 	elif event is InputEventKey or event is InputEventMouseButton:
 		pad_mode=false
 
-func sync(s: Dictionary, outward: bool) -> void:
+## Snapshot advice for the next physical light action, not an accepted hit.
+static func can_follow_up(s: Dictionary) -> bool:
+	var next:=int(s.get("tick",-1))+1
+	return (s.get("outcome")=="running" and s.get("archetype")=="counter"
+		and next<int(s.get("riposte_until",0)) and next>=int(s.get("light_ready",0)) and next>=int(s.get("dash_until",0)))
+
+static func _reply_text(card:Dictionary)->String:
+	var label:Label=card.ready
+	var font:=label.get_theme_font("font")
+	var size:=label.get_theme_font_size("font_size")
+	# A shorter label must not recenter the entire combat dock at a parry.
+	if not card.has("normal_ready_min_x"):
+		card["normal_ready_min_x"]=label.custom_minimum_size.x
+	var available:=font.get_string_size(READY_TEXT,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+	label.custom_minimum_size.x=maxf(float(card.normal_ready_min_x),available)
+	for text:String in [REPLY_TEXT,"Ответ"]:
+		if font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x<=available:return text
+	return READY_TEXT
+
+func sync(s: Dictionary, outward: bool, campaign_riposte := false) -> void:
 	health_number.text="%d / %d" % [s.hp,int(player_bar.max_value)]
 	origin_name.text="СТРАЖ  /  ЖИЗНЬ" if s.archetype=="counter" else "ЛОВЧИЙ  /  ЖИЗНЬ"
 	enemy_number.text="%d / %d" % [s.enemy_hp,int(enemy_bar.max_value)]
 	var actions:=["light","dash","guard" if s.archetype=="counter" else "mine"]
+	var actionable:=campaign_riposte and can_follow_up(s)
 	for i in actions.size():
 		var id: String=actions[i]
 		var card: Dictionary=cards[i]
@@ -161,13 +183,19 @@ func sync(s: Dictionary, outward: bool) -> void:
 		var remaining:=maxi(0,int(s[DESC[id][2]]) - (int(s.tick)+1))
 		if id!="dash": remaining=maxi(remaining,int(s.dash_until)-(int(s.tick)+1))
 		var status: String
+		var reply:=id=="light" and actionable and str(sig.get("status","")).is_empty()
+		if not reply and card.has("normal_ready_min_x"):
+			card.ready.custom_minimum_size.x=card.normal_ready_min_x
+			card.erase("normal_ready_min_x")
 		if s.outcome!="running": status="—  Бой окончен"
 		elif not str(sig.get("status","")).is_empty(): status=sig.status
+		elif reply: status=_reply_text(card)
 		elif id=="mine" and s.mine_placed>=0: status="◆  Установлена"
 		elif remaining>0: status="◷  %.1f с" % (ceilf(float(remaining)*10.0/C.HZ)/10.0)
 		elif id!="light" and s.prev_action==DESC[id][3]: status="◇  Отпустите"
-		else: status="●  Готово"
+		else: status=READY_TEXT
 		card.ready.text=status
-		card.ready.add_theme_color_override("font_color",S.ICE if status=="●  Готово" or sig.get("strong",false) else S.SOFT)
+		var tone:=S.ICE if status==READY_TEXT or sig.get("strong",false) else S.SOFT
+		card.ready.add_theme_color_override("font_color",S.INK if reply and status!=READY_TEXT else tone)
 	instruction.text=("Ходьба: левый стик / крестовина   ·   Прицел: правый стик" if pad_mode else "Ходьба: WASD / стрелки   ·   Прицел: мышь")
 	if not outward: instruction.text+=("   ·   Start: повтор   ·   Back: смена" if pad_mode else "   ·   1 / 2: смена   ·   R: повтор")
