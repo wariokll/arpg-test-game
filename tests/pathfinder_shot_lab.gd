@@ -108,9 +108,58 @@ func negatives()->void:
 	ck(S._contact(Vector2i(-40,24),Vector2i(40,24),Vector2i.ZERO,Vector2i.ZERO) 		and not S._contact(Vector2i(-40,25),Vector2i(40,25),Vector2i.ZERO,Vector2i.ZERO),		"exact inclusive swept contact and a genuine one-unit miss")
 	ck(S._contact(Vector2i(-80,0),Vector2i(40,0),Vector2i(50,0),Vector2i(-50,0)),		"crossing actor and projectile are both swept; no end-only tunnelling")
 
+func edge_prefix()->Array:
+	var tape:Array=[]
+	for t:int in range(1,122):
+		tape.append(f(t,Vector2i.RIGHT if t<=85 else Vector2i.DOWN))
+	return tape
+
+func lab_events(r:Dictionary, kind:String, effect:String)->Array[int]:
+	var out:Array[int]=[]
+	for e:Dictionary in r.get("events",[]):
+		if e.kind==kind and e.skill_id=="pathfinder_shot" and e.effect_id==effect:out.append(e.tick)
+	return out
+
+func edges()->void:
+	# Two physically reachable shots against the stock frozen crosscut. No
+	# patched body, enemy movement or hand-authored ability state.
+	var hit:=edge_prefix()
+	for t:int in range(122,132):
+		hit.append(f(t,Vector2i.UP,Vector2i(1,1),0,t==130))
+	var start_hit:=run_same(hit.slice(0,130),"near-edge hit setup")
+	var after_hit:=run_same(hit,"near-edge hit full tape")
+	if not ck(start_hit.ok and after_hit.ok and start_hit.state.shot.at==Vector2i(2040,648)
+		and Vector2i(start_hit.state.body.enemy_x,start_hit.state.body.enemy_y)==Vector2i(2040,674)
+		and start_hit.state.body.warn_tick==123 and C.hazard(start_hit.state.body).from_tick==147,
+		"legal edge hit setup: stationary real crosscut during the shot"):
+		return
+	print("PATHFINDER EDGE HIT observed=",damage(after_hit,"pathfinder_shot")," expires=",lab_events(after_hit,"expire","arena_edge"))
+	ck(damage(after_hit,"pathfinder_shot")==[131] and lab_events(after_hit,"expire","arena_edge").is_empty()
+		and after_hit.state.body.enemy_hp==start_hit.state.body.enemy_hp-1 and after_hit.state.shot.is_empty(),
+		"contact before the first edge counts on a tick whose nominal end is outside")
+	var miss:=edge_prefix()
+	for t:int in range(122,129):miss.append(f(t,Vector2i.UP))
+	for t:int in range(129,133):miss.append(f(t))
+	miss.append(f(133,Vector2i.LEFT))
+	miss.append(f(134,Vector2i(1,1),Vector2i(1,-1),0,true))
+	miss.append(f(135))
+	var start_miss:=run_same(miss.slice(0,134),"legal exit-only edge setup")
+	var after_miss:=run_same(miss,"edge exit full tape")
+	if not ck(start_miss.ok and after_miss.ok and start_miss.state.shot.at==Vector2i(2033,713)
+		and Vector2i(start_miss.state.body.enemy_x,start_miss.state.body.enemy_y)==Vector2i(2040,674)
+		and start_miss.state.body.warn_tick==123,"same genuine enemy and warning at the alternative angle"):
+		return
+	ck(S._contact(Vector2i(2033,713),Vector2i(2084,662),Vector2i(2040,674),Vector2i(2040,674)),
+		"the unchecked whole segment would contact only after leaving the arena")
+	print("PATHFINDER EDGE EXIT observed=",damage(after_miss,"pathfinder_shot")," expires=",lab_events(after_miss,"expire","arena_edge"))
+	ck(damage(after_miss,"pathfinder_shot").is_empty() and lab_events(after_miss,"expire","arena_edge")==[135]
+		and after_miss.state.body.enemy_hp==start_miss.state.body.enemy_hp and after_miss.state.shot.is_empty(),
+		"clean exit expires once; no contact beyond the edge")
+
 func _test()->void:
 	ranged()
 	close_angle()
 	negatives()
+	edges()
 	print("PATHFINDER SHOT LAB checks=%d failures=%d"%[checks,bad])
 	quit(0 if bad==0 else 1)
