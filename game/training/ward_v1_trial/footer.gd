@@ -105,8 +105,11 @@ func _sync_trail(s:Dictionary,events:Array,effects:Array,pad:bool)->void:
 	if t-_redirect_tick in range(REDIRECT_NOTE_TICKS):
 		copy="Цель переведена"
 	elif not state.marker.is_empty():
-		copy="На поле" if state.marker.arms<=t else "Взводится"
-		if s.phase in ["warning","active"]:copy+="; цель закреплена"
+		var locked:bool=s.phase in ["warning","active"]
+		if state.marker.arms>t:copy="Взводится"
+		elif locked:copy="На поле"
+		else:copy="Ждёт наведения"
+		if locked:copy+="; цель закреплена"
 	elif state.energy<Trail.Cost:
 		copy="Нет заряда"
 	elif t+1<state.ready_at:
