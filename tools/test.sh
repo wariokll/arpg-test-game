@@ -265,3 +265,14 @@ done
 "$godot" --headless --path "$root/game" --script "$root/tests/pathfinder_shot_lab.gd" 2>&1 | tee "$run/pathfinder-shot.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/pathfinder-shot.log"; then exit 1; fi
 grep -Eq '^PATHFINDER SHOT LAB checks=[1-9][0-9]* failures=0$' "$run/pathfinder-shot.log"
+
+# Standalone Pathfinder viewport: only the fresh Linux source sandbox.
+pathfinder_room="$(mktemp -d "$run/arpg-pathfinder-room.XXXXXXXX")"
+mkdir -p "$pathfinder_room"/{data,config,cache,tmp}
+ARPG_PATHFINDER_ROOM_ROOT="$pathfinder_room" XDG_DATA_HOME="$pathfinder_room/data" \
+  XDG_CONFIG_HOME="$pathfinder_room/config" XDG_CACHE_HOME="$pathfinder_room/cache" \
+  TMPDIR="$pathfinder_room/tmp" timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
+  --log-file "$pathfinder_room/engine.log" --script "$root/tests/pathfinder_shot_viewport.gd" \
+  2>&1 | tee "$pathfinder_room/viewport.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$pathfinder_room/viewport.log" "$pathfinder_room/engine.log"; then exit 1; fi
+grep -Eq '^PATHFINDER ROOM VIEWPORT checks=[1-9][0-9]* failures=0 keyboard_shot=26 pad_shot=26 pad_light=38 replay=true no_files=true$' "$pathfinder_room/viewport.log"
