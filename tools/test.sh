@@ -38,6 +38,7 @@ ARPG_INGRESS_ROUTES_ROOT="$ingress_routes" XDG_DATA_HOME="$ingress_routes/data" 
   2>&1 | tee "$ingress_routes/viewport.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$ingress_routes/viewport.log" "$ingress_routes/engine.log"; then exit 1; fi
 grep -Eq '^INGRESS ROUTES VIEWPORT checks=[1-9][0-9]* failures=0 lanes=4 same_beacon=true replay=true no_files=true$' "$ingress_routes/viewport.log"
+grep -Fxq 'INGRESS TRAPPER TERMINALS doors=2 paired_controls=2 exact_cross=2 same_beacon=true replay=true no_files=true' "$ingress_routes/viewport.log"
 
 mkdir -p "$run/resume-notice-ledger"
 "$godot" --headless --path "$root/game" --script "$root/tests/battle_resume_notice.gd" -- "$run/resume-notice-ledger" 2>&1 | tee "$run/resume-notice.log"

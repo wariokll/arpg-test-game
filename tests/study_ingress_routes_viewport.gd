@@ -3,6 +3,12 @@ extends SceneTree
 const Room:=preload("res://training/ingress_split/routes.tscn")
 const Core:=preload("res://core/combat/fixture_combat.gd")
 const Rules:=preload("res://training/ingress_split/rules.gd")
+# Reuse the previously reviewed policy instead of tuning a new input tape.
+const ExistingTrapper:=preload("./study_ingress_trapper.gd")
+const TRAP_EXPECTED:={
+	"gallery:chute":[[9,48],[17,56],[35,119],6],
+	"floodgate:axis":[[1,33],[9,41],[32,113],12],
+}
 const OFFERS:=[
 	"b4475db2bf5b2e38016cca01d2083984627d33022efdc411ca4d944c96ca2555",
 	"5b54f9d4064c6e139cabd2dd818a8df632251e55938ec7c349774f2ee332cf1b",
@@ -16,6 +22,7 @@ const EXPECTED:={
 var checks:=0
 var failures:=0
 var traces:={}
+var trap_tapes:={}
 var host:Node
 var key_ui:=false
 
@@ -74,6 +81,8 @@ func emit_frame(frame:Dictionary)->void:
 	match frame.action_bits:
 		Core.GUARD:tap(JOY_BUTTON_X)
 		Core.LIGHT:tap(JOY_BUTTON_A)
+		Core.DASH:tap(JOY_BUTTON_B)
+		Core.PLACE:tap(JOY_BUTTON_Y)
 
 func frame_for(state:Dictionary,policy:String)->Dictionary:
 	# Same documented behavior as the older mechanics probe. Query only the
@@ -247,6 +256,117 @@ func _trapper_controls(room:String)->bool:
 		and host.session._battle.state==duel.snapshot and duel.last_events.any(func(e:Dictionary)->bool:return e.kind=="place"),
 		"same physical button accepts the correctly aimed mine through the scene")
 
+func _trapper_policy(room:String,mode:String)->bool:
+	key_ui=false
+	await _mount(Vector2i(1280,720))
+	if not pick("origin_trapper") or not pick("launch"):return false
+	await settle()
+	var a:Button=host.desk._buttons.get("room_gallery")
+	var b:Button=host.desk._buttons.get("room_floodgate")
+	var scroll:Rect2=host.desk._scroll.get_global_rect()
+	if not check(is_instance_valid(a) and is_instance_valid(b) and scroll.encloses(a.get_global_rect())
+			and scroll.encloses(b.get_global_rect()) and "мину сбоку" in a.text and "мину на оси" in b.text,
+			"Trapper sees both truthful instructions before choosing a doorway"):return false
+	if not pick("room_"+room):return false
+	var ticket:Dictionary=host.session.challenge_ticket()
+	if not check(ticket.node==room and ticket.origin=="trapper" and ticket.encounter=="fixture"
+			and not ticket.has("combat_rules") and not ticket.has("ward_study"),
+			"naked T0 Trapper gets a real room ticket without gear rules"):return false
+	if not pick("fight"):return false
+	var duel:Control=host.active_duel
+	if not check(is_instance_valid(duel),"actual standalone Trapper Fight "+room):return false
+	duel.set_physics_process(false)
+	await settle()
+	var initial:=Core.initial_state("trapper")
+	var replay:=initial.duplicate(true)
+	var final:=initial.duplicate(true)
+	var accepted:Array=[]
+	var placed:Array=[]
+	var blocked:Array=[]
+	var armed:Array=[]
+	var hits:Array=[]
+	var hint:=duel.find_child("PrivateMinePlacementHint",true,false) as Label
+	if not check(duel.snapshot==initial and host.session._battle.state==initial and duel.arena.room==room and hint!=null,
+			"same pristine t0 in scene, authority and independent replay with real mine hint"):return false
+	for t:int in range(1,241):
+		var before:=final
+		var expected:=ExistingTrapper.policy(before,mode)
+		# Distinct down/up after a neutral frame; holding a denied placement
+		# is deliberately not another press.
+		if expected.action_bits==Core.PLACE and before.prev_action==Core.PLACE:expected.action_bits=0
+		emit_frame(expected)
+		if not check(duel.advance_seconds(duel.DT)==1 and duel.last_frame==expected,
+				"Trapper viewport accepts exact policy frame "+str(t)):return false
+		accepted.append(duel.last_frame.duplicate(true))
+		var interpreted:=Rules.advance(room,replay,accepted.back())
+		if not check(interpreted.ok and interpreted.state==duel.snapshot and interpreted.events==duel.last_events,
+				"independent replay of accepted Trapper state and events "+str(t)):return false
+		replay=interpreted.state
+		final=duel.snapshot.duplicate(true)
+		if t==1 and not check(hint.is_visible_in_tree() and hint.text==("Столб блокирует мину." if room=="gallery" else "Мина только между рельсами."),
+				"room-specific HUD caveat survives the first accepted frame"):return false
+		if final.outcome=="running" and not check(host.session._battle.state==final and host.session._battle.frames.back()==accepted.back(),
+				"RAM authority has same accepted Trapper state "+str(t)):return false
+		for e:Dictionary in interpreted.events:
+			if e.kind=="place" and e.skill_id=="mine":
+				placed.append(t)
+				if not check(final.mine_ready==t+24 and final.mine_placed==t,
+						"legal placement consumes ordinary cooldown"):return false
+			elif e.kind=="mine_blocked":
+				blocked.append(t)
+				if not check(final.mine_ready==before.mine_ready and final.mine_placed==-1,
+						"blocked geometry has no placement or cost"):return false
+			elif e.kind=="armed" and e.skill_id=="mine":
+				armed.append(t)
+			elif e.kind=="damage" and e.skill_id=="mine":
+				hits.append(t)
+				var mine:=Vector2i(before.mine_x,before.mine_y)
+				var old_enemy:=Vector2i(before.enemy_x,before.enemy_y)
+				var new_enemy:=Vector2i(final.enemy_x,final.enemy_y)
+				if not check(t>before.mine_placed+Core.MINE_ARM and e.source==Core.MINE and e.target==Core.ENEMY
+						and e.amount==6 and before.enemy_hp-final.enemy_hp==6 and final.mine_placed==-1
+						and not (Rules.mine_contact(room,mine,old_enemy) and Core._mine_contains(before,old_enemy.x,old_enemy.y))
+						and Rules.mine_contact(room,mine,new_enemy) and Core._mine_contains(before,new_enemy.x,new_enemy.y),
+						"armed trap consumes itself upon true geometric entry and deals stock 6"):return false
+		if final.outcome!="running":break
+	print("INGRESS TRAPPER LANE ",room," ",mode," final=", [final.tick,final.outcome,final.hp,final.enemy_hp],
+		" placed=",placed," armed=",armed," hits=",hits," blocked=",blocked.size())
+	var tag:=room+":"+mode
+	if TRAP_EXPECTED.has(tag):
+		if not check([placed,armed,hits,final.hp]==TRAP_EXPECTED[tag] and final.outcome=="victory" and final.tick==hits.back()
+				and final.enemy_hp==0 and host.last_submission.get("ok",false) and host.session.view().last_battle=="victory",
+				"actual Trapper terminal has both registered real mine hits and opens Beacon"):return false
+		trap_tapes[room]=accepted
+		return await _beacon_and_reset()
+	var stuck:Dictionary=host.session.view()
+	if not check(final.tick==240 and final.outcome=="running" and final.enemy_hp==12 and placed.is_empty() and armed.is_empty()
+			and hits.is_empty() and not blocked.is_empty() and stuck.phase=="battle" and host.last_submission.is_empty()
+			and not host.desk._buttons.has("room_beacon"),
+			"the other room's policy fails for a physical reason; unfinished is not a draw"):return false
+	var wrong:Dictionary=host.session.dispatch({"kind":"battle","run_id":ticket.run_id,"node":ticket.node,
+		"challenge":ticket.challenge,"frames":accepted})
+	return check(wrong.get("error")=="private_ingress_incomplete" and host.session.view()==stuck,
+		"same exact accepted nonterminal prefix cannot settle or open Beacon")
+
+func _cross_trapper_tapes()->bool:
+	for source:String in ["gallery","floodgate"]:
+		var other:="floodgate" if source=="gallery" else "gallery"
+		var state:=Core.initial_state("trapper")
+		var hits:int=0
+		var tape:Array=trap_tapes[source]
+		for f:Dictionary in tape:
+			if state.outcome!="running":break
+			var step:=Rules.advance(other,state,f)
+			if not check(step.ok,"unchanged successful tape remains a legal input in the other room"):return false
+			state=step.state
+			for e:Dictionary in step.events:
+				if e.kind=="damage" and e.skill_id=="mine":hits+=1
+		print("INGRESS TRAPPER EXACT CROSS ",source,"->",other," examined=",state.tick,
+			" of ",tape.size()," outcome=",state.outcome," hp=",state.hp," enemy=",state.enemy_hp," hits=",hits)
+		if not check(state.outcome!="victory" and state.enemy_hp==12 and hits==0,
+				"frame-identical winning replay cannot transfer success to the other physical geometry"):return false
+	return true
+
 func _main()->void:
 	var scope:=OS.get_environment("ARPG_INGRESS_ROUTES_ROOT").simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
@@ -283,9 +403,21 @@ func _main()->void:
 		if not ok:
 			quit(1)
 			return
+	for room:String in ["gallery","floodgate"]:
+		for mode:String in ["axis","chute"]:
+			var ok:=await _trapper_policy(room,mode)
+			host.free()
+			if not ok:
+				quit(1)
+				return
+	if not _cross_trapper_tapes():
+		quit(1)
+		return
 	var no_files:bool=before.is_empty() and files(user)==before and files(scope.path_join("config")).is_empty()
 	check(no_files,"no user profile or config files created by the exercise")
 	check(ProjectSettings.get_setting("application/run/main_scene")=="res://main.tscn","standalone scene is not the campaign startup")
 	print("INGRESS ROUTES VIEWPORT checks=",checks," failures=",failures," lanes=",traces.size(),
 		" same_beacon=true replay=true no_files=",str(no_files))
+	print("INGRESS TRAPPER TERMINALS doors=",trap_tapes.size(),
+		" paired_controls=2 exact_cross=2 same_beacon=true replay=true no_files=",str(no_files))
 	quit(int(failures!=0))
