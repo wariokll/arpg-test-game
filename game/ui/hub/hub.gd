@@ -237,6 +237,8 @@ func refresh(prefer := "") -> void:
 				if not _requested.is_empty():
 					resume.text = "Арена открыта"
 					resume.disabled = true
+				var control_hint:=_battle_control_line(s.get("ticket",{}))
+				if not control_hint.is_empty():_label(_list,control_hint,17,CYAN)
 			"offer":
 				_label(_list,"Выбери один трофей: он сохранится даже при гибели. Второй останется в карьере.",19,QUIET)
 				for item in s.offers:
@@ -281,6 +283,16 @@ func _show_launch_actions(_s:Dictionary) -> void:
 
 func _show_landing_note(_s:Dictionary) -> void:
 	pass
+
+## Display only the companion in the route's issued ticket, never an item preview.
+static func _battle_control_line(ticket:Variant)->String:
+	if not ticket is Dictionary:return ""
+	var earned:Variant=ticket.get("ward_study")
+	if not earned is Dictionary:return ""
+	match earned.get("skill"):
+		"false_trail":return "В этом бою: Ложный след [G / RB]"
+		"ward_post":return "В этом бою: Заслон [G / RB]"
+	return ""
 
 func _toggle_visual_effects() -> void:
 	if is_instance_valid(visual_effects):
