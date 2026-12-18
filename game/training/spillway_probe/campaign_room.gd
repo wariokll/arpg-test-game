@@ -17,6 +17,7 @@ var _failure_panel:CenterContainer
 var _failure_retry:Button
 var _failure_route:Button
 var _failure_owners:Dictionary={}
+var _failure_back_held:Dictionary={}
 
 
 # The west/east shapes are repeated as an illustration, not flow direction.
@@ -120,7 +121,8 @@ func _notification(what:int)->void:
 		NOTIFICATION_APPLICATION_FOCUS_IN: _app_blurred=false
 	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
 		for id in _physical:_until_release[id]=true
-		_failure_owners.clear()
+		_cancel_failure_confirms()
+		_failure_back_held.clear()
 		for id in _sticks:
 			var sampled:Vector2=_sticks[id]
 			_rebase_sticks[id]=true
@@ -227,7 +229,8 @@ func _quarantine_attempt_input()->void:
 		var pair:Vector2=_sticks[id]
 		_rebase_sticks[id]=true
 		if not pair.is_finite() or pair.length_squared()>=STICK_DEADZONE*STICK_DEADZONE:_until_neutral[id]=true
-	_failure_owners.clear()
+	_cancel_failure_confirms()
+	_failure_back_held.clear()
 	_start_owner=""
 	armed=false
 	quiesce()
@@ -268,7 +271,13 @@ func _failure_button(rows:VBoxContainer,text:String,act:Callable,accent:bool)->B
 	CampSkin.button(b,accent)
 	rows.add_child(b)
 	b.pressed.connect(act)
+	b.focus_exited.connect(_cancel_failure_confirms)
 	return b
+
+func _cancel_failure_confirms()->void:
+	# Ownership is continuous, not just the same button ID at release.
+	# Leave matched physical holds intact; only an actual release drains them.
+	_failure_owners.clear()
 
 func _failure_input(e:InputEvent,id:String,code:int,was_down:bool)->void:
 	var confirm:=false
@@ -300,7 +309,13 @@ func _failure_input(e:InputEvent,id:String,code:int,was_down:bool)->void:
 			var next_button:=_failure_route if target==_failure_retry else _failure_retry
 			next_button.grab_focus()
 		return
-	if back:target=_failure_route
+	if back:
+		# Back is a separate navigation shortcut, independent of button focus.
+		if e.is_pressed():
+			if not was_down:_failure_back_held[id]=true
+		elif _failure_back_held.erase(id):
+			_failure_route.pressed.emit()
+		return
 	var valid:=target==_failure_retry or target==_failure_route
 	if e.is_pressed():
 		if valid and not was_down:
