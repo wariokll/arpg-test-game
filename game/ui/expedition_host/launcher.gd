@@ -107,10 +107,7 @@ func _show_profiles(confirm := false, failure := "") -> void:
 		_line(failure,18,QTheme.AMBER)
 		_choice("Назад к выбору профиля",_show_profiles)
 	elif confirm:
-		_line("Новая экспедиция",32,QTheme.INK)
-		_line("Кампания начнётся налегке в отдельном профиле. Обычное сохранение останется на месте.",18,QTheme.SOFT)
-		_choice("Назад",_cancel_new)
-		_choice("Начать новую экспедицию",_open_campaign.bind(true),true)
+		_draw_new_profile_confirmation()
 	else:
 		_line("Выбрать экспедицию",32,QTheme.INK)
 		_line("Выбор профиля не переносит и не перезаписывает сохранения.",18,QTheme.SOFT)
@@ -122,6 +119,7 @@ func _show_profiles(confirm := false, failure := "") -> void:
 				_choice("Новая экспедиция",_show_profiles.bind(true),true)
 			_:
 				_line("Не удалось распознать сохранение экспедиции. Оно оставлено без изменений.",18,QTheme.AMBER)
+		_append_optional_profiles()
 	_line("↑ ↓  Выбор    ·    Enter / A  Принять" + ("    ·    Esc / B  Назад" if _back_enabled else ""),15,QTheme.SOFT)
 	for i: int in _rows.size():
 		var b := _rows[i]
@@ -132,6 +130,15 @@ func _show_profiles(confirm := false, failure := "") -> void:
 		b.focus_next=b.get_path_to(next)
 		b.focus_neighbor_bottom=b.focus_next
 	_rows[0].grab_focus()
+
+func _draw_new_profile_confirmation() -> void:
+	_line("Новая экспедиция",32,QTheme.INK)
+	_line("Кампания начнётся налегке в отдельном профиле. Обычное сохранение останется на месте.",18,QTheme.SOFT)
+	_choice("Назад",_cancel_new)
+	_choice("Начать новую экспедицию",_open_campaign.bind(true),true)
+
+func _append_optional_profiles() -> void:
+	pass
 
 func _cancel_new() -> void:
 	_show_profiles()
