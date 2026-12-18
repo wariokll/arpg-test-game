@@ -136,3 +136,11 @@ grep -Eq '^TERMINAL LINGER PASS checks=[1-9][0-9]*$' "$run/terminal-linger.log"
 "$godot" --headless --path "$root/game" --script res://training/quiet_excavation/launch.gd -- --check 2>&1 | tee "$run/quiet-excavation.log"
 if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/quiet-excavation.log"; then exit 1; fi
 grep -Eq '^QUIET PLAYABLE [1-9][0-9]* 0 paid=6 lift=9$' "$run/quiet-excavation.log"
+
+# Standalone traversal, no campaign data, checked in pure rules and viewport controls.
+"$godot" --headless --path "$root/game" --script res://training/spillway_probe/check.gd 2>&1 | tee "$run/spillway-rules.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/spillway-rules.log"; then exit 1; fi
+grep -Eq '^SPILLWAY_PROBE checks=[1-9][0-9]* failures=0$' "$run/spillway-rules.log"
+"$godot" --headless --path "$root/game" --script res://training/spillway_probe/launch.gd -- --check 2>&1 | tee "$run/spillway-input.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/spillway-input.log"; then exit 1; fi
+grep -Eq '^SPILLWAY_PLAYABLE checks=[1-9][0-9]* failures=0 keyboard=39 pad=56$' "$run/spillway-input.log"

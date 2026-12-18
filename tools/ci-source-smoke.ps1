@@ -66,6 +66,8 @@ $pack = Join-Path $Scratch 'windows smoke.pck'
 Probe version @('--version') '^4\.8\.stable\.official\.6b1d9928d$'
 Probe import @('--headless','--path',$game,'--editor','--import','--quit')
 Probe quiet-excavation @('--headless','--path',$game,'--script','res://training/quiet_excavation/launch.gd','--','--check') '^QUIET PLAYABLE [1-9][0-9]* 0 paid=6 lift=9$'
+Probe spillway-rules @('--headless','--path',$game,'--script','res://training/spillway_probe/check.gd') '^SPILLWAY_PROBE checks=[1-9][0-9]* failures=0$'
+Probe spillway-input @('--headless','--path',$game,'--script','res://training/spillway_probe/launch.gd','--','--check') '^SPILLWAY_PLAYABLE checks=[1-9][0-9]* failures=0 keyboard=39 pad=56$'
 foreach ($mode in 'raw','pack') {
     if ($mode -eq 'raw') {
         $project = @('--headless','--path',$game)
