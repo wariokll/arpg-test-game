@@ -207,8 +207,8 @@ func _input(e:InputEvent)->void:
 		var excluded:=_blocked.erase(id)
 		if not had or excluded:return
 	if not _focused or _blocked.has(id):return
-	var reset:=code==(KEY_R if is_key else JOY_BUTTON_START)
-	var leave:=code==(KEY_ESCAPE if is_key else JOY_BUTTON_BACK)
+	var reset:bool=code==(KEY_R if is_key else JOY_BUTTON_START)
+	var leave:bool=code==(KEY_ESCAPE if is_key else JOY_BUTTON_BACK)
 	if reset or leave:
 		if not down:
 			if leave:_leave()

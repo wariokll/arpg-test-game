@@ -151,7 +151,7 @@ func drill(room:Control,pad:bool,linked:bool,lane:int)->Array:
 			and hits(room.accepted_events()).is_empty(),"genuine target still before the armed segment at t42"):return []
 	if not walk_ticks(room,3):return []
 	left(pad,false)
-	var expected:=[43] if linked else ([39] if lane<0 else [])
+	var expected:Array=[43] if linked else ([39] if lane<0 else [])
 	if not ck(hits(room.accepted_events())==expected and room.accepted_state().tick==45 \
 			and room._status.text.contains("урон ловушкой: %d"%(expected.size()*6)), \
 			"HUD shows only true recorded hit and its normal amount"):return []
@@ -201,6 +201,22 @@ func _test()->void:
 			if r==null:quit(1);return
 			await process_frame
 			var tape:=await drill(r,pad,linked,lane)
+			if not tape.is_empty():
+				var closes:=[0]
+				r.close_requested.connect(func():closes[0]+=1)
+				if pad:
+					joy(JOY_BUTTON_BACK,true)
+					joy(JOY_BUTTON_BACK,false,2)
+					if not ck(closes[0]==0,"foreign release cannot close the pad room"):quit(1);return
+					joy(JOY_BUTTON_BACK,false)
+					joy_pair(JOY_BUTTON_BACK)
+				else:
+					key(KEY_ESCAPE,true)
+					if not ck(closes[0]==0,"Escape down alone cannot close"):quit(1);return
+					key(KEY_ESCAPE,false)
+					key_pair(KEY_ESCAPE)
+				if not ck(closes[0]==1 and not r.advance_tick() and r.accepted_frames()==tape, \
+						"one real release-qualified Back closes without altering the accepted trace"):quit(1);return
 			r.free()
 			if tape.is_empty():quit(1);return
 			results.append(tape)
