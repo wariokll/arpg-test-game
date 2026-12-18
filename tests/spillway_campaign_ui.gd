@@ -501,7 +501,7 @@ func settle_breach(slot:String)->bool:
 	var ledger_path:=route.path_join("ledger")
 	var old_meta:=Stock.Store.load(ledger_path)
 	var prefix:=BossProgress.read(DirAccess.open(route),t)
-	var wal_name:="route/battle_progress/"+t.challenge+".frames"
+	var wal_name: String="route/battle_progress/"+t.challenge+".frames"
 	var at_four:=FileAccess.get_file_as_bytes(slot.path_join(wal_name))
 	var candidates:=Stock.A._drops(co._state,FixtureItems.copy_v1())
 	if not check(before.ok and old_meta.ok and old.battle_resumable and prefix.get("ok",false) \
