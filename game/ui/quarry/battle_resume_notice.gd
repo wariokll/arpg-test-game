@@ -11,6 +11,8 @@ static func describe(error: String, startup: bool) -> String:
 			text = intro + " Профиль заблокирован. Существующие сохранения не заменены.\n"
 			text += "Если открыт другой экземпляр игры, сначала закрой его, затем открой тот же профиль снова.\n"
 			text += "Если игра аварийно завершилась и все экземпляры уже закрыты, не снимай блокировку наугад. " + backup + " " + GUIDE
+		"campaign_journal_incomplete", "campaign_projection_unconfirmed", "campaign_battle_incomplete":
+			text = intro + " Не хватает подтверждённой записи экспедиции. Сохранение не изменено.\n" + backup
 		"battle_progress_missing":
 			text = intro + " Не найден файл с ходами начатого боя.\n"
 			text += "Не начинай поход заново вместо восстановления. " + backup + " " + GUIDE

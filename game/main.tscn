@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://ui/expedition_host/host.gd" id="1_host"]
+[ext_resource type="Script" path="res://ui/expedition_host/launcher.gd" id="1_host"]
 
 [node name="Bootstrap" type="Node"]
 script = ExtResource("1_host")

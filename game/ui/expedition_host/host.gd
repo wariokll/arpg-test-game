@@ -39,25 +39,32 @@ func _ready() -> void:
 		if not DirAccess.dir_exists_absolute(dir) and DirAccess.dir_exists_absolute(legacy):
 			_show_problem("Найден профиль прежнего формата. Новый профиль не создан: для продолжения нужна явная миграция.")
 			return
-	if not DirAccess.dir_exists_absolute(dir):
-		if DirAccess.make_dir_recursive_absolute(dir) != OK:
+	var opened := _open_profile(dir)
+	if not opened.get("ok",false):
+		if opened.get("error")=="profile_directory_create":
 			_show_problem("Не удалось создать каталог сохранения.")
 			return
-	var opened := session.open_session(dir,Items.copy_v1(),server_profile_id,[],server_ward_study)
-	if not opened.get("ok",false):
 		_show_problem(ResumeNotice.describe(str(opened.get("error","unknown")),true) + "\nПапка профиля: " + dir)
 		return
 	# Tests that override the journal directory never touch real preferences.
 	if data_dir_override.is_empty():
 		visual_effects.load_user_preferences()
 	visual_effects.changed.connect(_on_visual_effects_changed)
-	desk = Desk.instantiate()
+	desk = _make_desk()
 	desk.visual_effects = visual_effects
 	desk.practice_lessons_available = true
 	add_child(desk)
 	desk.bind_session(session)
 	desk.combat_requested.connect(_open_duel)
 	desk.practice_requested.connect(_open_practice)
+
+func _open_profile(dir: String) -> Dictionary:
+	if not DirAccess.dir_exists_absolute(dir) and DirAccess.make_dir_recursive_absolute(dir)!=OK:
+		return {"ok":false,"error":"profile_directory_create"}
+	return session.open_session(dir,Items.copy_v1(),server_profile_id,[],server_ward_study)
+
+func _make_desk() -> Control:
+	return Desk.instantiate()
 
 func _open_practice(lesson: String) -> void:
 	if not PRACTICE.has(lesson) or is_instance_valid(_practice) or is_instance_valid(active_duel) or not _ticket.is_empty() or _retired_duel_id!=0:

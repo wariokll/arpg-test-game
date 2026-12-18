@@ -44,6 +44,13 @@ func run_phase(mode: String):
 	var before_start:=digest_dir(save_dir) if DirAccess.dir_exists_absolute(save_dir) else {}
 	var host:=Main.instantiate()
 	root.add_child(host);await settle()
+	for down: bool in [true,false]:
+		var enter:=InputEventKey.new()
+		enter.keycode=KEY_ENTER
+		enter.physical_keycode=KEY_ENTER
+		enter.pressed=down
+		root.push_input(enter,true)
+	await settle()
 	if not is_instance_valid(host.desk):
 		expect(false,"main loaded a valid gameplay profile")
 		return

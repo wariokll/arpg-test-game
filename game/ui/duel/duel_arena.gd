@@ -39,6 +39,7 @@ const ASSETS := {
 	"hurt_2": preload("res://art/pixel_quarry/hurt_2.png"),
 }
 var _actors: Dictionary = {}
+var _trail_occluder_images:Dictionary={}
 var animator := Animator.new()
 var snapshot := {}
 var _pulse := {}
@@ -415,6 +416,8 @@ func _below_enemy_signals(signal_ops:Array,lunge_ops:Array)->Array:
 	if not trail.is_empty() and snapshot.outcome=="running":
 		var accepted:={"ok":true,"state":{"boss":snapshot,"marker":trail},"events":[],"effects":[]}
 		var marker_ops:=WardGlyph.commands("false_trail",accepted,{},screen_point(Vector2(trail.at)),_reduced_effects,0.0,signal_ops+lunge_ops)
+		var tucked:=_trail_tucked_sole_ops(marker_ops,signal_ops,lunge_ops)
+		if not tucked.is_empty():return tucked
 		for op:Dictionary in marker_ops:op["type"]="live_trail_study_glyph"
 		return marker_ops
 	var ward:Dictionary=snapshot.get("ward_study",{}).get("ward",{})
@@ -422,6 +425,57 @@ func _below_enemy_signals(signal_ops:Array,lunge_ops:Array)->Array:
 	var view:={"ok":true,"state":{"boss":snapshot,"ward":ward},"events":[],"effects":[]}
 	var ops:=WardGlyph.commands("ward_post",view,{},screen_point(Vector2(ward.center)),_reduced_effects,0.0,signal_ops+lunge_ops)
 	for op:Dictionary in ops:op["type"]="live_ward_study_glyph"
+	return ops
+
+## Keep two footprints distinct under an actual opaque stride.
+## These pixels belong only to the same committed ground-projected marker.
+func _trail_tucked_sole_ops(marks:Array,signals:Array,arrows:Array)->Array:
+	if not art_enabled or snapshot.phase!="approach" or not signals.is_empty() or not arrows.is_empty() or marks.size()!=1 or marks[0].get("src")!=WardGlyph.source(1,0):
+		return []
+	var base:Vector2=marks[0].rect.position
+	var sample_size:=WardGlyph.SCALE
+	var foe:=screen_point(Vector2(snapshot.enemy_x,snapshot.enemy_y))
+	var covered:=0
+	for actor:Dictionary in _actor_ops(foe,true):
+		if actor.get("type")!="sprite":continue
+		if actor.has("src") or actor.has("flip_h") or actor.has("flip_v") or actor.has("transpose") or actor.get("color",Color.WHITE).a!=1.0:
+			return []
+		var k:String=actor.key
+		if not _trail_occluder_images.has(k):
+			var tex:=pixel_texture(k)
+			if tex==null:return []
+			_trail_occluder_images[k]=tex.get_image()
+		var img:Image=_trail_occluder_images[k]
+		if img==null or img.is_empty():return []
+		var rect:Rect2=actor.rect
+		if rect.size.x<=0 or rect.size.y<=0:return []
+		for sample:Vector2 in [Vector2(20,8),Vector2(21,8),Vector2(22,7),Vector2(23,7),Vector2(24,7),Vector2(25,8)]:
+			var p:=base+(sample+Vector2(0.5,0.5))*sample_size
+			if not rect.has_point(p):continue
+			var uv:=Vector2i(((p-rect.position)/rect.size*Vector2(img.get_size())).floor())
+			if Rect2i(Vector2i.ZERO,img.get_size()).has_point(uv) and img.get_pixelv(uv).a>0.5:covered+=1
+		break
+	if covered<5:return []
+	var ops:Array=[]
+	var shapes:Array=[[Vector2(2,13),["..####.",".##++##","#++++#.","#C+CC#.",".####.."]],[Vector2(3,18),["..###..",".##++#.","#C+CC##",".#####."]]]
+	var colors:Dictionary={"#":Color("#18202b"),"+":Color("#716591"),"C":Color("#e5e2f2")}
+	for i in shapes.size():
+		var origin:Vector2=shapes[i][0]
+		var rows:Array=shapes[i][1]
+		for iy in rows.size():
+			var line:String=rows[iy]
+			var lo:=0
+			while lo<line.length():
+				var key:String=line[lo]
+				var hi:=lo+1
+				while hi<line.length() and line[hi]==key:hi+=1
+				if colors.has(key):
+					var p:=base+(origin+Vector2(lo,iy))*sample_size
+					var q:=p+Vector2(hi-lo,1)*sample_size
+					var op:=_fill(PackedVector2Array([p,Vector2(q.x,p.y),q,Vector2(p.x,q.y)]),colors[key])
+					op["live_trail_tucked_sole"]=i
+					ops.append(op)
+				lo=hi
 	return ops
 
 func _draw_extra_op(op:Dictionary)->void:
