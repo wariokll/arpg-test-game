@@ -3,7 +3,7 @@ const CandidateScene:=preload("res://training/spillway_probe/campaign_main.tscn"
 const Candidate:=preload("res://training/spillway_probe/campaign_launcher.gd")
 const CampaignRoom:=preload("res://training/spillway_probe/campaign_room.gd")
 const StockSpillwayRoom:=preload("res://training/spillway_probe/room.gd")
-const Hub:=preload("res://ui/hub/hub.gd")
+const Hub:=preload("res://training/spillway_probe/campaign_desk.gd")
 const ECHO_SEAT:=6
 const BossProgress:=preload("res://core/expedition/battle_progress.gd")
 
@@ -91,6 +91,15 @@ func create_and_leave(slot:String)->bool:
 	press("item_"+str(beacon.offers[0].instance_id))
 	press("accept")
 	if not check(viewport_focus("room_spillway") and host.desk._buttons.room_spillway.text.contains("Водная переправа"),"new route advertises actual water branch"):return false
+	var before_entry:=manifest(slot)
+	joy(JOY_BUTTON_A,true,ECHO_SEAT)
+	host.desk.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	host.desk.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	joy(JOY_BUTTON_A,true,ECHO_SEAT) # A duplicate down is not a new intention.
+	joy(JOY_BUTTON_A,false,0)
+	joy(JOY_BUTTON_A,false,ECHO_SEAT)
+	if not check(before_entry.ok and manifest(slot)==before_entry and host.session.view().get("node")=="beacon" \
+			and focus_is("room_spillway"),"synthetic blur clears held water-edge A even with identical button focus"):return false
 	press_key(KEY_ENTER)
 	await wait_ui()
 	var disk:=manifest(slot)
@@ -657,14 +666,146 @@ func cold_breach(slot:String)->bool:
 	return check(repeat.get("retry",false) and co.view()==v and co._route_seq==seq and manifest(slot)==previous \
 		and legacy_manifests()==old_legacy,"cold exact repeat is idempotent and all three manifests stay unchanged")
 
+func test_axis(axis:JoyAxis,n:float,device_id:=ECHO_SEAT)->void:
+	var e:=InputEventJoypadMotion.new()
+	e.axis=axis
+	e.axis_value=n
+	e.device=device_id
+	root.push_input(e,true)
+
+func neutral_after_blur(room:Control)->bool:
+	var p:Dictionary=room.paint_state()
+	if not room.step():return false
+	var f:Dictionary=room.accepted_frames().back()
+	var q:Dictionary=room.paint_state()
+	return q.x==p.x and q.y==p.y and q.tick==p.tick+1 and f.move_x==0 and f.move_y==0 \
+		and f.aim_x==1 and f.aim_y==0 and f.action_bits==0
+
+func focus_controls(slot:String)->bool:
+	var disk:=manifest(slot)
+	await boot()
+	var option:=row(Candidate.WATER_ROW)
+	if not check(disk.ok and option!=null,"real saved entrance for focus test"):return false
+	option.grab_focus()
+	press_key(KEY_ENTER)
+	await wait_ui()
+	if not check(focus_is(Candidate.CROSSING_ROW),"actual entry row owns keyboard focus"):return false
+	key_to_room(KEY_ENTER,true)
+	host.desk.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	host.desk.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	key_to_room(KEY_ENTER,true)
+	key_to_room(KEY_ENTER,false)
+	if not check(not is_instance_valid(host._crossing) and focus_is(Candidate.CROSSING_ROW),"held Enter cannot mount the same row after blur"):return false
+	press_key(KEY_ENTER)
+	await wait_ui()
+	var keyboard_room:Control=host._crossing
+	if not check(entered(keyboard_room) and keyboard_room._seat==-1 \
+		and keyboard_room._move_hint()=="WASD / стрелки: движение · Пробел: рывок" \
+		and keyboard_room._room_start()=="Enter: начать переход" and keyboard_room._room_footer()=="Esc: вернуться к переправе" \
+		and keyboard_room._camp_exit.text=="К переправе · Esc","keyboard room advertises no pad-only bindings"):return false
+	keyboard_room.manual=true
+	key_to_room(KEY_ENTER,true)
+	keyboard_room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	keyboard_room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	key_to_room(KEY_ENTER,true)
+	key_to_room(KEY_ENTER,false)
+	if not check(entered(keyboard_room),"old Enter and duplicate down do not start an empty room"):return false
+	press_key(KEY_ENTER)
+	key_to_room(KEY_D,true)
+	if not check(keyboard_room.step() and keyboard_room.accepted_frames()[0].move_x==1,"fresh keyboard input actually moves"):return false
+	var k_begin:Dictionary=keyboard_room.paint_state()
+	var k_prefix:Array=keyboard_room.accepted_frames()
+	key_to_room(KEY_SPACE,true) # Queued, not yet accepted by the model.
+	keyboard_room.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	keyboard_room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	if not check(not keyboard_room.step() and keyboard_room.paint_state()==k_begin and keyboard_room.accepted_frames()==k_prefix,"blur freezes accepted keyboard state and tape"):return false
+	keyboard_room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	if not check(not keyboard_room.step() and keyboard_room.accepted_frames()==k_prefix,"window alone cannot bypass application blur"):return false
+	keyboard_room.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	key_to_room(KEY_D,true)
+	key_to_room(KEY_SPACE,true)
+	if not check(neutral_after_blur(keyboard_room) and keyboard_room.accepted_frames().slice(0,1)==k_prefix,
+			"no phantom keyboard movement/Dash from two held inputs"):return false
+	key_to_room(KEY_D,false)
+	key_to_room(KEY_SPACE,false)
+	key_to_room(KEY_D,true)
+	key_to_room(KEY_SPACE,true)
+	if not check(keyboard_room.step() and keyboard_room.accepted_frames().back().move_x==1 \
+		and keyboard_room.accepted_frames().back().action_bits==C.DASH,"fresh keyboard input after matching release is accepted"):return false
+	key_to_room(KEY_D,false)
+	key_to_room(KEY_SPACE,false)
+	press_key(KEY_ESCAPE)
+	await wait_ui()
+	if not check(focus_is(Candidate.CROSSING_ROW) and manifest(slot)==disk,"keyboard Back returns to unchanged real entrance"):return false
+	joy(JOY_BUTTON_A,true,ECHO_SEAT)
+	host.desk.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	host.desk.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	joy(JOY_BUTTON_A,true,ECHO_SEAT)
+	joy(JOY_BUTTON_A,false,0)
+	joy(JOY_BUTTON_A,false,ECHO_SEAT)
+	if not check(not is_instance_valid(host._crossing) and focus_is(Candidate.CROSSING_ROW),"held A cannot mount the same entry row after blur"):return false
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	await wait_ui()
+	var pad_room:Control=host._crossing
+	if not check(entered(pad_room) and pad_room._seat==ECHO_SEAT \
+		and pad_room._move_hint()=="Стик / крестовина: движение · B: рывок" \
+		and pad_room._room_start()=="A: начать переход" and pad_room._room_footer()=="Back: вернуться к переправе" \
+		and pad_room._camp_exit.text=="К переправе · Back","seated gamepad room advertises exact pad bindings"):return false
+	pad_room.manual=true
+	joy(JOY_BUTTON_A,true,ECHO_SEAT)
+	pad_room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	pad_room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	joy(JOY_BUTTON_A,true,ECHO_SEAT)
+	joy(JOY_BUTTON_A,false,0)
+	joy(JOY_BUTTON_A,false,ECHO_SEAT)
+	if not check(entered(pad_room),"old seated A and foreign release do not start the room"):return false
+	joy_pair(JOY_BUTTON_A,ECHO_SEAT)
+	joy(JOY_BUTTON_DPAD_RIGHT,true,ECHO_SEAT)
+	test_axis(JOY_AXIS_LEFT_X,0.8)
+	test_axis(JOY_AXIS_LEFT_Y,0.6)
+	test_axis(JOY_AXIS_RIGHT_X,-0.8)
+	if not check(pad_room.step() and pad_room.accepted_frames()[0].move_y==1 and pad_room.accepted_frames()[0].aim_x==-1,
+			"real diagonal pad movement and aim consumed"):return false
+	var p_begin:Dictionary=pad_room.paint_state()
+	var p_prefix:Array=pad_room.accepted_frames()
+	joy(JOY_BUTTON_B,true,ECHO_SEAT)
+	pad_room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	if not check(not pad_room.step() and pad_room.paint_state()==p_begin and pad_room.accepted_frames()==p_prefix,
+			"blur freezes accepted gamepad state and tape"):return false
+	pad_room.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	joy(JOY_BUTTON_DPAD_RIGHT,true,ECHO_SEAT)
+	joy(JOY_BUTTON_B,false,0)
+	joy(JOY_BUTTON_B,true,ECHO_SEAT)
+	test_axis(JOY_AXIS_LEFT_X,0.0) # Other axis remains well outside its neutral radius.
+	test_axis(JOY_AXIS_LEFT_Y,0.7)
+	test_axis(JOY_AXIS_RIGHT_X,-0.7)
+	if not check(neutral_after_blur(pad_room) and pad_room.accepted_frames().slice(0,1)==p_prefix,
+			"held D-pad, queued B, and non-neutral move/aim sticks do not leak a frame"):return false
+	joy(JOY_BUTTON_DPAD_RIGHT,false,ECHO_SEAT)
+	joy(JOY_BUTTON_B,false,ECHO_SEAT)
+	test_axis(JOY_AXIS_LEFT_Y,0.0)
+	test_axis(JOY_AXIS_RIGHT_X,0.0)
+	test_axis(JOY_AXIS_LEFT_X,0.8)
+	test_axis(JOY_AXIS_RIGHT_X,-0.8)
+	joy(JOY_BUTTON_B,true,ECHO_SEAT)
+	if not check(pad_room.step() and pad_room.accepted_frames().back().move_x==1 and pad_room.accepted_frames().back().aim_x==-1 \
+		and pad_room.accepted_frames().back().action_bits==C.DASH,"fresh analog and B after true neutral and matching release"):return false
+	joy(JOY_BUTTON_B,false,ECHO_SEAT)
+	test_axis(JOY_AXIS_LEFT_X,0.0)
+	test_axis(JOY_AXIS_RIGHT_X,0.0)
+	joy_pair(JOY_BUTTON_BACK,ECHO_SEAT)
+	await wait_ui()
+	return check(focus_is(Candidate.CROSSING_ROW) and not is_instance_valid(host._crossing) and manifest(slot)==disk \
+		and host.session.view().get("phase")=="crossing","pad Back leaves committed entry and full persisted bytes unchanged")
+
 func _run()->void:
 	var a:=OS.get_cmdline_user_args()
-	if a.size()!=2 or a[0] not in ["create","resume","probe","race","arena","arena_cold","settle_boss","settled_boss"]:quit(2);return
+	if a.size()!=2 or a[0] not in ["create","resume","probe","race","arena","arena_cold","settle_boss","settled_boss","focus"]:quit(2);return
 	var f:=a[1].simplify_path()
 	var data:=OS.get_environment("XDG_DATA_HOME").simplify_path()
 	var user:=ProjectSettings.globalize_path("user://").simplify_path()
 	if not f.is_absolute_path() or f!=OS.get_environment("ARPG_WATER_UI_ROOT") or not f.get_file().begins_with("arpg-water-ui.") \
-		or not Water._safe_chain(f) or data!=f.path_join("race-data" if a[0]=="race" else "data") or not user.begins_with(data+"/"):
+		or not Water._safe_chain(f) or data!=f.path_join(a[0]+"-data" if a[0] in ["race","focus"] else "data") or not user.begins_with(data+"/"):
 		quit(2);return
 	root.content_scale_size=Vector2i.ZERO
 	root.size=Vector2i(1280,720) if a[0]=="resume" else Vector2i(800,600)
@@ -675,6 +816,7 @@ func _run()->void:
 		"resume":ok=await continue_and_cross(slot)
 		"probe":ok=await probe_cold(slot)
 		"race":ok=await race_replay(slot)
+		"focus":ok=await focus_controls(slot)
 		"arena":ok=await arena_phase(slot,false)
 		"arena_cold":ok=await arena_phase(slot,true)
 		"settle_boss":ok=await settle_breach(slot)

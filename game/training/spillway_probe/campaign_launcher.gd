@@ -2,6 +2,7 @@ extends "res://ui/expedition_host/launcher.gd"
 ## Candidate-only scene. Stock main.tscn still instantiates the original Launcher.
 const Water:=preload("res://training/spillway_probe/campaign_coordinator.gd")
 const CrossingRoom:=preload("res://training/spillway_probe/campaign_room.gd")
+const CrossingDesk:=preload("res://training/spillway_probe/campaign_desk.gd")
 const WATER_ROW:="water_campaign"
 const CROSSING_ROW:="crossing_enter"
 var _water_confirm:=false
@@ -75,6 +76,7 @@ func _open_profile(dir:String)->Dictionary:
 
 func _make_desk()->Control:
 	var view:=super._make_desk()
+	if session is Water:view.set_script(CrossingDesk)
 	_prepare_crossing_desk(view)
 	if session is Water:
 		view.campaign_crossing_available=true
