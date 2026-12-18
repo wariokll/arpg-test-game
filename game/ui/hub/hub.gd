@@ -175,7 +175,8 @@ func refresh(prefer := "") -> void:
 			or (p=="battle" and s.node in ["floodgate","gallery","gantry"])):
 		role=s.get("archetype","")
 	var settled_outcome:String=s.get("outcome","") if s.get("ok",false) and s.get("phase")=="finished" and p=="finished" else ""
-	spread.add_child(Folio.banner(p,not _confirm.is_empty(),receipt.get("name",""),role,settled_outcome,_campaign_heart_trophy(s,p)))
+	var heart_trophy:=_campaign_heart_trophy(s,p)
+	spread.add_child(Folio.banner(p,not _confirm.is_empty(),receipt.get("name",""),role,settled_outcome,heart_trophy))
 	_scroll = ScrollContainer.new()
 	_scroll.follow_focus = true
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -249,7 +250,8 @@ func refresh(prefer := "") -> void:
 				var descriptions := {"evacuated":"Подъёмник вывез находки. Контракт на разлом не закрыт.","dead":"Эвакуации не было. Закреплённые находки остались в лагере.","boss_victory":"Страж побеждён, контракт закрыт."}
 				if s.outcome=="evacuated" and receipt.get("none_evacuated",false):
 					descriptions.evacuated="Поход завершён. Контракт на разлом не закрыт."
-				_label(_list, descriptions.get(s.outcome,"Поход завершён."),21,INK)
+				var result: String = "Сердце шлюза повержено, контракт закрыт." if not heart_trophy.is_empty() else descriptions.get(s.outcome,"Поход завершён.")
+				_label(_list,result,21,INK)
 				_label(_list,"В хранилище: %d   ·   Место: %s" % [s.owned.size(),ROOM.get(s.node,s.node)],17,QUIET)
 				_action("camp","Вернуться в лагерь",_plan_again,true)
 			_:

@@ -45,6 +45,8 @@ func _run()->void:
 				and root.gui_get_focus_owner()==ds._buttons.camp and tree(campaign)==initial,"actual cue and same camp focus, no mutation")
 			var rows:Array=[]
 			dump_ui(host,rows)
+			var result_copy: String = "Сердце шлюза повержено, контракт закрыт." if candidate else "Страж побеждён, контракт закрыт."
+			check(rows.filter(func(row:Dictionary)->bool:return row.get("kind")=="label" and row.get("text")==result_copy).size()==1,"finished outcome names the correct opponent")
 			snapshots["%d-%s"%[size.x,"reduced" if reduced else "normal"]]=rows
 	if candidate:
 		check(ds._campaign_heart_trophy(s,"finished")=="Жетон путника","only actual confirmed award becomes trophy label")
