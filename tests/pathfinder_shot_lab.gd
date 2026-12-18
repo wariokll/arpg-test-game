@@ -156,10 +156,29 @@ func edges()->void:
 		and after_miss.state.body.enemy_hp==start_miss.state.body.enemy_hp and after_miss.state.shot.is_empty(),
 		"clean exit expires once; no contact beyond the edge")
 
+func fractional_edges()->void:
+	var a:=Vector2i(2040,648)
+	var b:=Vector2i(2091,699)
+	var cut:=S._edge_fraction(a,b)
+	var e0:=Vector2i(2040,688)
+	var e1:=Vector2i(2040,664)
+	ck(cut==Vector2i(8,51) and not S._contact(a,b,e0,e1,cut.x,cut.y)
+		and S._contact(a,b,e0,e1) and S._contact(a,Vector2i(2048,656),e0,e1),
+		"both moving participants are truncated at the same fractional time; clipping only the projectile makes a false hit")
+	var tangent:=Vector2i(2048,672)
+	ck(S._contact(a,Vector2i(2091,648),tangent,tangent,8,51)
+		and not S._contact(a,Vector2i(2091,648),tangent+Vector2i.DOWN,tangent+Vector2i.DOWN,8,51),
+		"exact inclusive tangent at first edge; one unit outside misses")
+	ck(S._edge_fraction(Vector2i(2043,2046),Vector2i(2094,2097))==Vector2i(2,51)
+		and S._edge_fraction(Vector2i(-2045,-2042),Vector2i(-2096,-2093))==Vector2i(3,51)
+		and S._edge_fraction(Vector2i(2048,0),Vector2i(2120,0))==Vector2i(0,72),
+		"first axis wins at either corner; outward shot from edge has zero interval")
+
 func _test()->void:
 	ranged()
 	close_angle()
 	negatives()
 	edges()
+	fractional_edges()
 	print("PATHFINDER SHOT LAB checks=%d failures=%d"%[checks,bad])
 	quit(0 if bad==0 else 1)

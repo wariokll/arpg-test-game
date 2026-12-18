@@ -19,20 +19,39 @@ static func start()->Dictionary:
 static func refuse(why:String,index:=0)->Dictionary:
 	return {"ok":false,"error":why,"tick":index}
 
-# Segment against the opponent's simultaneous swept point, in relative
-# coordinates. The integer cross-product form avoids rounding tangencies.
-static func _contact(a:Vector2i,b:Vector2i,e0:Vector2i,e1:Vector2i)->bool:
+# The first arena edge on the shot segment, as an exact inclusive t=N/D.
+# No rounding a world coordinate, including on diagonal shots or corners.
+static func _edge_fraction(a:Vector2i,b:Vector2i)->Vector2i:
+	var delta:=b-a
+	var cut:=Vector2i(1,1)
+	if b.x>C.LIMIT or b.x< -C.LIMIT:
+		var nx:int=C.LIMIT-a.x if delta.x>0 else a.x+C.LIMIT
+		var dx:int=absi(delta.x)
+		if nx*cut.y<cut.x*dx:cut=Vector2i(nx,dx)
+	if b.y>C.LIMIT or b.y< -C.LIMIT:
+		var ny:int=C.LIMIT-a.y if delta.y>0 else a.y+C.LIMIT
+		var dy:int=absi(delta.y)
+		if ny*cut.y<cut.x*dy:cut=Vector2i(ny,dy)
+	return cut
+
+# Relative segment against a simultaneously moving target. Both movements
+# stop at the same rational time, not just at a clipped projectile position.
+static func _contact(a:Vector2i,b:Vector2i,e0:Vector2i,e1:Vector2i,numerator:=1,denominator:=1)->bool:
 	var p:=a-e0
-	var q:=b-e1
-	var d:=q-p
-	var n:int=d.x*d.x+d.y*d.y
-	var r:int=CONTACT*CONTACT
-	if n==0:return p.x*p.x+p.y*p.y<=r
-	var t:int=-(p.x*d.x+p.y*d.y)
-	if t<=0:return p.x*p.x+p.y*p.y<=r
-	if t>=n:return q.x*q.x+q.y*q.y<=r
+	var d:=(b-e1)-p
+	var length2:int=d.x*d.x+d.y*d.y
+	var r2:int=CONTACT*CONTACT
+	var at_start:int=p.x*p.x+p.y*p.y
+	if length2==0:return at_start<=r2
+	var nearest:int=-(p.x*d.x+p.y*d.y)
+	if nearest<=0:return at_start<=r2
+	if nearest*denominator>=length2*numerator:
+		var x:int=p.x*denominator+d.x*numerator
+		var y:int=p.y*denominator+d.y*numerator
+		return x*x+y*y<=r2*denominator*denominator
+	# Keep the cross product unscaled; scaling before squaring can overflow.
 	var area:int=p.x*d.y-p.y*d.x
-	return area*area<=r*n
+	return area*area<=r2*length2
 
 static func step(previous:Dictionary, wire:Variant)->Dictionary:
 	if previous.get("lab_version")!=VERSION or previous.get("origin")!=LAB_ORIGIN 			or not previous.get("body") is Dictionary or not previous.get("shot") is Dictionary 			or not previous.get("shoot_held") is bool or previous.body.get("outcome")!="running" or not C._valid_snapshot(previous.body):
@@ -65,11 +84,8 @@ static func step(previous:Dictionary, wire:Variant)->Dictionary:
 	if not shot.is_empty():
 		var a:Vector2i=shot.at
 		var b:Vector2i=a+shot.delta
-		var bound:=Vector2i(C.LIMIT,C.LIMIT)
-		if b!=b.clamp(-bound,bound):
-			s.shot={}
-			C._emit(events,t,C.PLAYER,0,"expire","pathfinder_shot","arena_edge",0,["projectile"])
-		elif _contact(a,b,Vector2i(old.enemy_x,old.enemy_y),Vector2i(body.enemy_x,body.enemy_y)):
+		var cut:=_edge_fraction(a,b)
+		if _contact(a,b,Vector2i(old.enemy_x,old.enemy_y),Vector2i(body.enemy_x,body.enemy_y),cut.x,cut.y):
 			var damage:=mini(DAMAGE,body.enemy_hp)
 			body.enemy_hp-=damage
 			C._emit(events,t,C.PLAYER,C.ENEMY,"damage","pathfinder_shot","hp_loss",damage,["projectile"])
@@ -77,6 +93,9 @@ static func step(previous:Dictionary, wire:Variant)->Dictionary:
 			if body.enemy_hp==0:
 				body.outcome="victory"
 				C._emit(events,t,0,0,"outcome","","victory",0,[])
+		elif cut.x<cut.y:
+			s.shot={}
+			C._emit(events,t,C.PLAYER,0,"expire","pathfinder_shot","arena_edge",0,["projectile"])
 		else:
 			shot.at=b
 			shot.steps-=1
