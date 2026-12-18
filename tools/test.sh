@@ -260,3 +260,8 @@ for role_phase in record cold battle settled; do
     grep -Eq '^SPILLWAY TRAPPER BOSS LIVE ticks=395 hp=12 .*damage=30 tape_sha=[0-9a-f]{64} wal_sha=[0-9a-f]{64} reward=[0-9a-f]{64}$' "$water_trapper/$role_phase.log"
   fi
 done
+
+# Opt-in Pathfinder experiment: synthetic source checks only.
+"$godot" --headless --path "$root/game" --script "$root/tests/pathfinder_shot_lab.gd" 2>&1 | tee "$run/pathfinder-shot.log"
+if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$run/pathfinder-shot.log"; then exit 1; fi
+grep -Eq '^PATHFINDER SHOT LAB checks=[1-9][0-9]* failures=0$' "$run/pathfinder-shot.log"
