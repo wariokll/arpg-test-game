@@ -170,6 +170,27 @@ grep -Fxq 'EARNED HEART PAIRED PREFIX PASS' "$run/earned-heart-paired.log"
 echo_root="$(mktemp -d "$run/arpg-echo-result.XXXXXXXX")"
 GODOT_BIN="$godot" bash "$root/tests/ordinary_echo_result.sh" "$echo_root" "$evidence"
 
+
+first_root="$(mktemp -d "$run/arpg-ordinary-first.XXXXXXXX")"
+mkdir -p "$first_root"/{counter-data,trapper-data,legacy-data,prior-data,home,config,cache,tmp}
+prior_src="$echo_root/landing-appdata/godot/app_userdata/ARPG Test Game/expedition_v2"
+prior_user="$first_root/prior-data/godot/app_userdata/ARPG Test Game"
+[[ -f "$prior_src/genesis" && -z $(find "$prior_src" ! -type d ! -type f -print -quit) ]]
+mkdir -p "$prior_user"
+cp -a -- "$prior_src" "$prior_user/expedition_v2"
+for phase in counter:record counter:cold trapper:record trapper:cold legacy:record prior:cold; do
+  first_role="${phase%:*}"
+  first_mode="${phase#*:}"
+  ARPG_ORDINARY_FIRST_ROOT="$first_root" HOME="$first_root/home" \
+    XDG_DATA_HOME="$first_root/$first_role-data" XDG_CONFIG_HOME="$first_root/config" \
+    XDG_CACHE_HOME="$first_root/cache" TMPDIR="$first_root/tmp" \
+    timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
+    --script "$root/tests/ordinary_first_route.gd" -- "$first_role" "$first_mode" "$first_root" \
+    2>&1 | tee "$first_root/$first_role-$first_mode.log"
+  if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$first_root/$first_role-$first_mode.log"; then exit 1; fi
+  grep -Eq "^ORDINARY FIRST ROUTE $first_role $first_mode checks=[1-9][0-9]* failures=0$" "$first_root/$first_role-$first_mode.log"
+done
+
 spillway_route="$(mktemp -d "$run/arpg-spillway-route.XXXXXXXX")"
 ARPG_SPILLWAY_ROUTE_ROOT="$spillway_route" timeout --kill-after=5s 90s "$godot" --headless --path "$root/game" \
    --script "$root/tests/spillway_route_projection.gd" -- "$spillway_route" 2>&1 | tee "$run/spillway-route-projection.log"

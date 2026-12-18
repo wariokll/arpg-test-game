@@ -20,6 +20,7 @@ const Items := preload("res://core/items/items.gd")
 const Catalog := preload("res://core/items/item_catalog.gd")
 const Meta := preload("res://core/meta/expedition.gd")
 const SignaturePolicy := preload("res://core/expedition/signature_policy.gd")
+const WorldGraph := preload("res://core/world/expedition_graph.gd")
 const SLOT := {"relic_1":"Реликвия I", "relic_2":"Реликвия II", "main_hand":"Основная рука", "off_hand":"Вторая рука", "head":"Голова", "body":"Корпус", "hands":"Перчатки", "feet":"Обувь"}
 const ORIGIN := {"counter":"Страж", "trapper":"Ловчий"}
 var practice_lessons_available := false
@@ -223,6 +224,8 @@ func refresh(prefer := "") -> void:
 				_gear_view(s.owned)
 			"choose":
 				_show_landing_note(s)
+				var first_route:=_first_route_guide(s)
+				if not first_route.is_empty():_show_first_route_guide(first_route)
 				if s.get("threat",0) == 1:
 					_label(_list,"Угроза 1: Страж разлома меняет порядок атак. Остальной маршрут без усиления.",17,GOLD)
 				_label(_list,"Сейчас: %s. Указатели описывают следующий зал." % ROOM.get(s.node,s.node),18,QUIET)
@@ -233,6 +236,9 @@ func refresh(prefer := "") -> void:
 				for n in s.choices:
 					var title := "%s    /    %s" % [ROOM.get(n.id,n.id),RISK.get(n.pressure,n.pressure)]
 					var hint := str(n.hint)
+					if not first_route.is_empty():
+						title="%s    /    Первый бой" % ROOM[n.id]
+						hint="После победы — Маяк."
 					if campaign_crossing_available and n.id=="spillway":
 						title="Сброс  ·  Водная переправа"
 						hint="Перейдите по воде к Разлому. На переправе нет трофея."
@@ -304,6 +310,53 @@ func _show_launch_actions(_s:Dictionary) -> void:
 	if not _prepared_gear.is_empty():
 		_action("launch_geared","Начать с комплектом  ·  угроза %d  ·  %s" % [_selected_threat,ORIGIN[_selected]],_launch,true)
 	_action("launch","Выйти налегке  ·  угроза 0  ·  " + str(ORIGIN[_selected]),_launch.bind(true),true)
+
+# The ordinary first two approach nodes use the same fixture opponent.
+# Confirm the current launch and graph; do not treat ambient route flavour
+# as a mechanic, or show advice for an undeployed signature/advanced skill.
+func _first_route_guide(s:Dictionary)->String:
+	if not get_meta("ordinary_echo_result",false) or not _confirm.is_empty() \
+			or typeof(s.get("ok"))!=TYPE_BOOL or not s.ok or s.get("phase")!="choose" \
+			or s.get("node")!="landing" or s.get("adapter")!="sluice_duel_elite_v1" \
+			or not s.get("seed") is int or not s.get("run_id") is String or s.run_id.is_empty() \
+			or typeof(s.get("threat"))!=TYPE_INT or s.threat!=0:
+		return ""
+	var role:Variant=s.get("archetype")
+	var owner:Variant=get_meta("ordinary_loadout_owner")
+	var receipts:Variant=s.get("receipts")
+	var kit:Variant=s.get("loadout")
+	if role not in ["counter","trapper"] or not owner is String or owner.is_empty() \
+			or not receipts is Array or receipts.size()!=1 or not kit is Dictionary:
+		return ""
+	if not _stake_receipt(receipts[0],s.run_id,"launch") or receipts[0].profile_id!=owner \
+			or receipts[0].profile_rev!=1 or receipts[0].run_rev!=1 \
+			or not SignaturePolicy._typed_equal(receipts[0].outcome.get("rating"),0) \
+			or not SignaturePolicy._typed_equal(kit.get("rating"),0) or kit.get("equipped")!={} \
+			or kit.get("rule_ids")!=[] or s.get("ticket")!={} or s.get("pending")!={} or s.get("owned")!={}:
+		return ""
+	if not SignaturePolicy._typed_equal(s,_state()):return ""
+	var graph:=WorldGraph.for_run(s.run_id,s.seed)
+	var options:=WorldGraph.preview(graph,"landing")
+	if options.size()!=2 or not SignaturePolicy._typed_equal(s.get("choices"),options):return ""
+	for n:Dictionary in options:
+		if n.role!="approach" or n.id not in WorldGraph.INGRESS or graph.nodes[n.id].next!=["beacon"]:
+			return ""
+	return role
+
+func _show_first_route_guide(role:String)->void:
+	var panel:=QuarrySkin.box(QuarrySkin.DEEP,QuarrySkin.EDGE,9,7)
+	panel.name="FirstRouteGuide"
+	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_list.add_child(panel)
+	var words:=VBoxContainer.new()
+	words.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	words.add_theme_constant_override("separation",3)
+	panel.add_child(words)
+	_label(words,"Оба входа ведут к Маяку",18,CYAN).name="FirstRouteDestination"
+	_label(words,"Сначала — бой с одним противником. Выбор входа меняет зал.",16,QUIET).name="FirstRouteMeaning"
+	var tip:="Страж: нажми Q / X перед самым ударом. После парирования быстро ответь F / A вблизи." \
+		if role=="counter" else "Ловчий: заранее поставь мину E / Y на пути врага. Она сработает, когда враг войдёт в уже взведённую зону."
+	_label(words,tip,16,INK).name="FirstRouteMove"
 
 func _show_landing_note(s:Dictionary) -> void:
 	var rows:=_committed_landing_kit(s)
