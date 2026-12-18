@@ -2,11 +2,17 @@ extends RefCounted
 const Signature:=preload("res://ui/quarry/signature_readout.gd")
 const S:=preload("res://ui/quarry/skin.gd")
 const ART:={"camp":preload("res://ui/quarry/plates/camp.png"),"route":preload("res://ui/quarry/plates/route.png"),
-	"seal":preload("res://ui/quarry/plates/seal.png"),"gate":preload("res://ui/quarry/plates/gate.png")}
+	"seal":preload("res://ui/quarry/plates/seal.png"),"gate":preload("res://ui/quarry/plates/gate.png"),
+	"beacon":preload("res://ui/quarry/plates/beacon.png")}
 const LEGEND:={"hub":["camp","ПРИВАЛ","Подготовка"],"gear":["seal","АРСЕНАЛ","Комплект"],"choose":["route","ПЕРЕХОД","Следующий зал"],
-	"battle":["gate","РУБЕЖ","Арена"],"offer":["seal","МАЯК","Выбор трофея"],"finished":["gate","ВОЗВРАЩЕНИЕ","Итоги"]}
+	"battle":["gate","РУБЕЖ","Арена"],"offer":["beacon","МАЯК","Выбор трофея"],"finished":["gate","ВОЗВРАЩЕНИЕ","Итоги"]}
+const END_ART:={"boss_victory":preload("res://ui/quarry/plates/breach_sealed.png"),
+	"dead":preload("res://ui/quarry/plates/lantern_fallen.png")}
 const AXES:={"timing":"Темп","range":"Дальность","guard":"Защита","sustain":"Стойкость"}
-static func banner(phase: String, confirm: bool) -> VBoxContainer:
+const HERO:={"counter":[preload("res://art/pixel_quarry/characters/guardian.png"),"Страж"],
+	"trapper":[preload("res://art/pixel_quarry/characters/trapper.png"),"Ловчий"]}
+
+static func banner(phase: String, confirm: bool, secured_name: String="", role: String="", settled_outcome: String="") -> VBoxContainer:
 	var rail:=VBoxContainer.new()
 	rail.name="IllustratedRail"
 	rail.custom_minimum_size.x=152
@@ -16,7 +22,7 @@ static func banner(phase: String, confirm: bool) -> VBoxContainer:
 	rail.add_child(paper)
 	var plate:=TextureRect.new()
 	plate.name="QuarryIllustration"
-	plate.texture=ART[entry[0]]
+	plate.texture=END_ART[settled_outcome] if phase=="finished" and not confirm and END_ART.has(settled_outcome) else ART[entry[0]]
 	plate.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	plate.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	plate.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -25,7 +31,52 @@ static func banner(phase: String, confirm: bool) -> VBoxContainer:
 	paper.add_child(plate)
 	rail.add_child(S.label("■   "+entry[1],13,S.AMBER))
 	rail.add_child(S.label("Подтверждение" if confirm else entry[2],16,S.INK))
+	if not secured_name.is_empty():
+		var cue:=S.box(S.DEEP,S.EDGE,7,5)
+		cue.name="BeaconReceiptCue"
+		cue.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		rail.add_child(cue)
+		var text:=VBoxContainer.new()
+		text.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		text.add_theme_constant_override("separation",1)
+		cue.add_child(text)
+		var caption:=S.label("ЗАКРЕПЛЕНО",12,S.ICE)
+		caption.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		text.add_child(caption)
+		var item:=S.label(secured_name,14,S.INK)
+		item.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		text.add_child(item)
+	elif HERO.has(role):
+		rail.add_child(_hero_trip(role))
 	return rail
+
+static func _hero_trip(role:String)->PanelContainer:
+	var row:=S.box(S.DEEP,S.EDGE,7,5)
+	row.name="HeroTripCue"
+	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var flow:=HBoxContainer.new()
+	flow.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	flow.add_theme_constant_override("separation",7)
+	row.add_child(flow)
+	var art:=TextureRect.new()
+	art.name="HeroTripPortrait"
+	art.texture=HERO[role][0]
+	art.custom_minimum_size=Vector2(48,48)
+	art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	art.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	flow.add_child(art)
+	var labels:=VBoxContainer.new()
+	labels.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	labels.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	labels.add_theme_constant_override("separation",0)
+	flow.add_child(labels)
+	for line:Label in [S.label("В ПОХОДЕ",11,S.SOFT),S.label(HERO[role][1],14,S.INK)]:
+		line.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		labels.add_child(line)
+	return row
 
 static func action_icon(id: String) -> String:
 	if id.begins_with("origin_counter"): return "guard"

@@ -92,12 +92,16 @@ static func _vector(x: int, y: int, straight: int, diagonal: int) -> Vector2i:
 	var speed := diagonal if x != 0 and y != 0 else straight
 	return Vector2i(x * speed, y * speed)
 
-static func _towards(s: Dictionary, x: int, y: int, speed: int, diagonal: int) -> void:
+static func _towards(s: Dictionary, x: int, y: int, speed: int, diagonal: int, permit:Callable=Callable(), route:Callable=Callable()) -> void:
 	var dx: int = x - s.enemy_x
 	var dy: int = y - s.enemy_y
 	var v := _vector(signi(dx), signi(dy), speed, diagonal)
-	s.enemy_x += signi(dx) * mini(absi(dx), absi(v.x))
-	s.enemy_y += signi(dy) * mini(absi(dy), absi(v.y))
+	var start:=Vector2i(s.enemy_x,s.enemy_y)
+	var end:=start+Vector2i(signi(dx)*mini(absi(dx),absi(v.x)),signi(dy)*mini(absi(dy),absi(v.y)))
+	if route.is_valid(): end=route.call(start,end,Vector2i(x,y),speed,diagonal)
+	if permit.is_valid() and not permit.call(start,end): return
+	s.enemy_x=end.x
+	s.enemy_y=end.y
 
 static func _emit(out: Array, t: int, source: int, target: int, kind: String,
 		skill_id: String, effect_id: String, amount: int, tags: Array) -> void:
@@ -206,7 +210,7 @@ static func step(state: Dictionary, frame: Variant) -> Dictionary:
 		return _bad(state, "event_budget")
 	return {"ok": true, "state": s, "events": events, "error": ""}
 
-static func _input(s: Dictionary, f: Dictionary, e: Array) -> void:
+static func _input(s: Dictionary, f: Dictionary, e: Array, defer_mine:=false) -> bool:
 	var t: int = s.tick
 	var a: int = f.action_bits
 	var pressed: bool = a != s.prev_action
@@ -225,24 +229,34 @@ static func _input(s: Dictionary, f: Dictionary, e: Array) -> void:
 	s.x = clampi(s.x + move.x, -LIMIT, LIMIT)
 	s.y = clampi(s.y + move.y, -LIMIT, LIMIT)
 	if not pressed or t < s.dash_until:
-		return
+		return false
 	if a == GUARD and t >= s.guard_ready:
 		s.guard_until = t + 3 # one precise window; holding never re-arms
 		s.guard_ready = t + 16
 		_emit(e, t, PLAYER, PLAYER, "guard", "guard", "ready", 0, ["defence"])
 	if a == PLACE and t >= s.mine_ready and s.mine_placed < 0:
-		var offset := _vector(f.aim_x, f.aim_y, 128, 91)
-		s.mine_x = clampi(s.x + offset.x, -LIMIT, LIMIT)
-		s.mine_y = clampi(s.y + offset.y, -LIMIT, LIMIT)
-		s.mine_placed = t
-		s.mine_ready = t + 24
-		if s.get("active_signature") == Signatures.TRAP:
-			s.mine_aim_x = f.aim_x
-			s.mine_aim_y = f.aim_y
-			_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap", Signatures.TRAP])
-			e.back()["mine_zone"] = mine_geometry(s)
-		else:
-			_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap"])
+		if defer_mine: return true
+		_place_mine(s,f,e)
+	return false
+
+static func _place_mine(s:Dictionary,f:Dictionary,e:Array,permit:Callable=Callable())->void:
+	var t:int=s.tick
+	var offset := _vector(f.aim_x, f.aim_y, 128, 91)
+	var target:=Vector2i(clampi(s.x+offset.x,-LIMIT,LIMIT),clampi(s.y+offset.y,-LIMIT,LIMIT))
+	if permit.is_valid() and not permit.call(Vector2i(s.x,s.y),target):
+		_emit(e,t,PLAYER,PLAYER,"mine_blocked","mine","room_boundary",0,["trap","room"])
+		return
+	s.mine_x=target.x
+	s.mine_y=target.y
+	s.mine_placed = t
+	s.mine_ready = t + 24
+	if s.get("active_signature") == Signatures.TRAP:
+		s.mine_aim_x = f.aim_x
+		s.mine_aim_y = f.aim_y
+		_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap", Signatures.TRAP])
+		e.back()["mine_zone"] = mine_geometry(s)
+	else:
+		_emit(e, t, PLAYER, MINE, "place", "mine", "placed", 0, ["trap"])
 
 static func _pattern(s: Dictionary) -> Dictionary:
 	match s.get("encounter"):
@@ -250,20 +264,20 @@ static func _pattern(s: Dictionary) -> Dictionary:
 		"quarry_elite": return _elite_patterns[s.pattern]
 	return FIXTURE_PATTERN
 
-static func _enemy_motion(s: Dictionary, e: Array) -> void:
+static func _enemy_motion(s: Dictionary, e: Array, permit:Callable=Callable(), approach_route:Callable=Callable()) -> void:
 	var t: int = s.tick
 	var p := _pattern(s)
 	var boss: bool = s.get("encounter") == "quarry_boss"
 	var home := Boss.FLANK if boss and s.boss_phase == 1 else Vector2i(960, 0)
 	if s.phase == "relocate":
-		_towards(s, home.x, home.y, 48, 34)
+		_towards(s, home.x, home.y, 48, 34, permit)
 		if s.enemy_x == home.x and s.enemy_y == home.y:
 			s.phase = "approach"
 			_emit(e, t, ENEMY, 0, "reposition", "", "quarry_flank_reached", 0, ["movement"])
 			e.back()["position"] = {"x": s.enemy_x, "y": s.enemy_y}
 		return
 	if s.phase == "approach":
-		_towards(s, s.x, s.y, 24, 17)
+		_towards(s, s.x, s.y, 24, 17, permit, approach_route)
 		if _inside(s.enemy_x, s.enemy_y, s.x, s.y, 160):
 			s.phase = "warning"
 			s.warn_tick = t
@@ -294,7 +308,7 @@ static func _enemy_motion(s: Dictionary, e: Array) -> void:
 		s.enemy_x = clampi(s.enemy_x + s.lunge_x * Boss.LUNGE_STEP, -LIMIT, LIMIT)
 		s.enemy_y = clampi(s.enemy_y + s.lunge_y * Boss.LUNGE_STEP, -LIMIT, LIMIT)
 	if s.phase == "recover":
-		_towards(s, home.x, home.y, 32, 23)
+		_towards(s, home.x, home.y, 32, 23, permit)
 		if t >= s.warn_tick + p.warning + p.active + p.recovery:
 			s.phase = "approach"
 			if boss:
@@ -365,7 +379,7 @@ static func _mine_contains(s: Dictionary, x: int, y: int) -> bool:
 		return Signatures.fan_contains(x-s.mine_x, y-s.mine_y, s.mine_aim_x, s.mine_aim_y)
 	return _inside(x, y, s.mine_x, s.mine_y, MINE_RADIUS)
 
-static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: int) -> void:
+static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: int, sight:Callable=Callable(), mine_sight:Callable=Callable()) -> void:
 	var t: int = s.tick
 	if f.action_bits == LIGHT and t >= s.light_ready and t >= s.dash_until:
 		s.light_ready = t + 16
@@ -375,7 +389,7 @@ static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: i
 		var pulse: bool = followup and s.get("active_signature") == Signatures.COUNTER
 		var forward: int = dx * f.aim_x + dy * f.aim_y
 		var hit: bool = (forward >= 0 and _inside(s.x, s.y, s.enemy_x, s.enemy_y, MELEE_REACH)) if not pulse else Signatures.pulse_contains(dx, dy, f.aim_x, f.aim_y)
-		if hit:
+		if hit and (not sight.is_valid() or sight.call(Vector2i(s.x,s.y),Vector2i(s.enemy_x,s.enemy_y))):
 			if followup:
 				s.riposte_until = 0
 				_enemy_damage(s, e, PLAYER, "riposte", 6, ["counter", "melee", Signatures.COUNTER] if pulse else ["counter", "melee"])
@@ -394,7 +408,13 @@ static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: i
 		s.mine_placed = -1
 		_emit(e, t, MINE, MINE, "expire", "mine", "expire", 0, ["trap"])
 	if s.enemy_hp > 0 and s.mine_placed != -1 and t > s.mine_placed + _mine_arm(s):
-		var entered := not _mine_contains(s, old_ex, old_ey) and _mine_contains(s, s.enemy_x, s.enemy_y)
+		var before := _mine_contains(s, old_ex, old_ey)
+		var after := _mine_contains(s, s.enemy_x, s.enemy_y)
+		if mine_sight.is_valid():
+			var center:=Vector2i(s.mine_x,s.mine_y)
+			before=before and mine_sight.call(center,Vector2i(old_ex,old_ey))
+			after=after and mine_sight.call(center,Vector2i(s.enemy_x,s.enemy_y))
+		var entered := not before and after
 		if entered:
 			var fan: bool = s.get("active_signature") == Signatures.TRAP
 			var mine_zone := mine_geometry(s) if fan else {}
@@ -405,7 +425,9 @@ static func _hits(s: Dictionary, f: Dictionary, e: Array, old_ex: int, old_ey: i
 	if s.enemy_hp > 0 and s.phase == "active" and not s.strike_spent and contains(hazard(s), s.x, s.y):
 		var p := _pattern(s)
 		s.strike_spent = true
-		if t < s.dash_until:
+		if sight.is_valid() and not sight.call(Vector2i(s.enemy_x,s.enemy_y),Vector2i(s.x,s.y)):
+			_emit(e,t,ENEMY,PLAYER,"cover_stops_contact",p.skill,"room_pillar",0,["cover"])
+		elif t < s.dash_until:
 			_emit(e, t, PLAYER, ENEMY, "evade", "dash", "evaded", 0, ["defence"])
 		elif t < s.guard_until:
 			s.guard_until = 0

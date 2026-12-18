@@ -169,7 +169,13 @@ func refresh(prefer := "") -> void:
 	spread.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	spread.add_theme_constant_override("separation",16)
 	_layout.add_child(spread)
-	spread.add_child(Folio.banner(p,not _confirm.is_empty()))
+	var receipt:=_beacon_cue(s,p)
+	var role:=""
+	if receipt.is_empty() and _confirm.is_empty() and ((p=="choose" and s.node=="landing") \
+			or (p=="battle" and s.node in ["floodgate","gallery","gantry"])):
+		role=s.get("archetype","")
+	var settled_outcome:String=s.get("outcome","") if s.get("ok",false) and s.get("phase")=="finished" and p=="finished" else ""
+	spread.add_child(Folio.banner(p,not _confirm.is_empty(),receipt.get("name",""),role,settled_outcome))
 	_scroll = ScrollContainer.new()
 	_scroll.follow_focus = true
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -195,9 +201,7 @@ func refresh(prefer := "") -> void:
 				if _catalog != null and not s.owned.is_empty():
 					_action("gear","Снаряжение  ·  " + (_gear_summary() if not _prepared_gear.is_empty() else "выбрать трофеи"),_open_gear)
 				_show_threat()
-				if not _prepared_gear.is_empty():
-					_action("launch_geared","Начать с комплектом  ·  угроза %d  ·  %s" % [_selected_threat,ORIGIN[_selected]],_launch,true)
-				_action("launch","Выйти налегке  ·  угроза 0  ·  " + str(ORIGIN[_selected]),_launch.bind(true),true)
+				_show_launch_actions(s)
 				if practice_lessons_available:
 					_action("fan_practice","Полигон  ·  Мина-веер",func(): practice_requested.emit("fan_practice"))
 					_action("early_response_practice","Полигон  ·  Ранний ответ",func(): practice_requested.emit("early_response_practice"))
@@ -207,13 +211,22 @@ func refresh(prefer := "") -> void:
 			"gear":
 				_gear_view(s.owned)
 			"choose":
+				_show_landing_note(s)
 				if s.get("threat",0) == 1:
 					_label(_list,"Угроза 1: Страж разлома меняет порядок атак. Остальной маршрут без усиления.",17,GOLD)
 				_label(_list,"Сейчас: %s. Указатели описывают следующий зал." % ROOM.get(s.node,s.node),18,QUIET)
+				var pending_names := _pending_trophy_names(s)
+				if not pending_names.is_empty():
+					var possible := _next_pending_trophy_rule(s.pending.values()[0]) if pending_names.size()==1 else ""
+					_show_pending_trophies(pending_names,possible)
 				for n in s.choices:
 					var title := "%s    /    %s" % [ROOM.get(n.id,n.id),RISK.get(n.pressure,n.pressure)]
-					if n.role == "evac": title += "    ·    Эвакуация"
-					_action("room_"+str(n.id),title+"\n"+str(n.hint),_enter.bind(n.duplicate(true)))
+					var hint := str(n.hint)
+					if n.role == "evac":
+						title += "    ·    Эвакуация"
+						if not pending_names.is_empty() and n.id=="lift" and n.pressure=="none" and n.get("response")=="extract":
+							hint="Сохранит незакреплённое. Поход завершится."
+					_action("room_"+str(n.id),title+"\n"+hint,_enter.bind(n.duplicate(true)))
 			"battle":
 				_label(_list,"%s  /  %s" % [ROOM.get(s.node,s.node), ORIGIN.get(s.archetype,s.archetype)],22,INK)
 				if s.get("last_battle") == "draw":
@@ -234,6 +247,8 @@ func refresh(prefer := "") -> void:
 					choice.tooltip_text=row+"\n"+tip
 			"finished":
 				var descriptions := {"evacuated":"Подъёмник вывез находки. Контракт на разлом не закрыт.","dead":"Эвакуации не было. Закреплённые находки остались в лагере.","boss_victory":"Страж побеждён, контракт закрыт."}
+				if s.outcome=="evacuated" and receipt.get("none_evacuated",false):
+					descriptions.evacuated="Поход завершён. Контракт на разлом не закрыт."
 				_label(_list, descriptions.get(s.outcome,"Поход завершён."),21,INK)
 				_label(_list,"В хранилище: %d   ·   Место: %s" % [s.owned.size(),ROOM.get(s.node,s.node)],17,QUIET)
 				_action("camp","Вернуться в лагерь",_plan_again,true)
@@ -254,6 +269,16 @@ func refresh(prefer := "") -> void:
 	var focus: Button = _buttons.get(key)
 	if not is_instance_valid(focus) and not _order.is_empty(): focus = _order[0]
 	if is_visible_in_tree() and is_instance_valid(focus) and not focus.disabled: focus.grab_focus()
+
+# Presentation hooks for the explicitly configured private desk. Ordinary
+# Hub launch actions, order, and navigation are otherwise unmodified.
+func _show_launch_actions(_s:Dictionary) -> void:
+	if not _prepared_gear.is_empty():
+		_action("launch_geared","Начать с комплектом  ·  угроза %d  ·  %s" % [_selected_threat,ORIGIN[_selected]],_launch,true)
+	_action("launch","Выйти налегке  ·  угроза 0  ·  " + str(ORIGIN[_selected]),_launch.bind(true),true)
+
+func _show_landing_note(_s:Dictionary) -> void:
+	pass
 
 func _toggle_visual_effects() -> void:
 	if is_instance_valid(visual_effects):
@@ -302,8 +327,98 @@ func _toggle_threat() -> void:
 	_selected_threat = 1-_selected_threat
 	refresh("threat_toggle")
 
+# Display only unattached finds from the currently confirmed route snapshot.
+# This panel does not preview, award, or alter either Meta outcome.
+func _pending_trophy_names(s: Dictionary) -> PackedStringArray:
+	if s.get("phase")!="choose" or not s.get("pending") is Dictionary or not s.get("owned") is Dictionary:
+		return PackedStringArray()
+	var protected: Dictionary = {}
+	var loadout: Variant = s.get("loadout")
+	if loadout is Dictionary and loadout.get("equipped") is Dictionary:
+		for item: Variant in loadout.equipped.values():
+			if item is Dictionary and item.get("instance_id") is String: protected[item.instance_id]=true
+	var names := PackedStringArray()
+	var several: bool = s.pending.size()>1
+	for id: Variant in s.pending:
+		var item: Variant = s.pending[id]
+		if not id is String or id.length()!=64 or not item is Dictionary or not item.get("instance_id") is String \
+				or item.instance_id!=id or not item.get("base_id") is String or item.base_id.is_empty() \
+				or s.owned.has(id) or protected.has(id) or (s.get("wear") is Dictionary and s.wear.has(id)):
+			return PackedStringArray()
+		var title := _item_name(item)
+		names.append("%s (%s)" % [title,id.left(6)] if several else title)
+	names.sort()
+	return names
+
+func _next_pending_trophy_rule(item: Dictionary) -> String:
+	if item.get("base_id")!="angle_lens" or _bases.get(item.base_id,{}).get("slot")!="relic" \
+			or not item.get("rule_ids") is Array or item.rule_ids!=["trap_fan"] \
+			or _catalog==null or not Items.check_instance_prepared(_catalog,item).ok:return ""
+	var known:Dictionary=Folio.Signature.DISPLAY["trap_fan"]
+	return "В следующем походе: «%s» у Ловчего, если вынести и экипировать." % known.title
+
+func _show_pending_trophies(names: PackedStringArray, possible: String) -> void:
+	var panel := QuarrySkin.box(QuarrySkin.DEEP,QuarrySkin.EDGE,9,5)
+	panel.name = "PendingTrophyCue"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_list.add_child(panel)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation",8)
+	panel.add_child(row)
+	var icon := QuarrySkin.glyph("relic",21)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(icon)
+	var words := VBoxContainer.new()
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.add_theme_constant_override("separation",1)
+	row.add_child(words)
+	var title := QuarrySkin.label(" / ".join(names)+"  ·  не закреплено",16,INK)
+	title.name = "PendingTrophySummary"
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	words.add_child(title)
+	var risk := QuarrySkin.label("При гибели находка потеряется." if names.size()==1 else "При гибели эти находки потеряются.",14,GOLD)
+	risk.name = "PendingTrophyRisk"
+	risk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	words.add_child(risk)
+	if not possible.is_empty():
+		var hint:=QuarrySkin.label(possible,14,QUIET)
+		hint.name="PendingTrophyPossibleRule"
+		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		words.add_child(hint)
+
 func _item_name(item: Dictionary) -> String:
 	return str(ITEM.get(item.base_id,item.base_id))
+
+# This is a label for one admission receipt, not a second source of
+# truth for inventory, rewards or equipment. The UI never grants an item.
+func _beacon_cue(s:Dictionary,visible_phase:String)->Dictionary:
+	if not s.get("run_id") is String or s.run_id.is_empty() or not s.get("receipts") is Array \
+			or not s.get("owned") is Dictionary or not s.get("pending") is Dictionary:
+		return {}
+	var phase:String=s.get("phase","")
+	var branch:=""
+	if phase=="choose" and s.get("node")=="beacon" and visible_phase=="choose":
+		branch="landmark"
+	elif phase=="finished" and visible_phase in ["finished","hub","gear"]:
+		if s.get("outcome") in ["evacuated","boss_victory"]: branch="evacuate"
+		elif s.get("outcome")=="dead": branch="die"
+	if branch.is_empty(): return {}
+	var found:Dictionary={}
+	for receipt:Variant in s.receipts:
+		if not receipt is Dictionary or receipt.get("run_id")!=s.run_id or receipt.get("kind")!=branch \
+				or not receipt.get("outcome") is Dictionary:
+			continue
+		var outcome:Dictionary=receipt.outcome
+		var id:Variant=outcome.get("secured" if branch=="landmark" else "landmark_choice")
+		if not id is String or id.is_empty() or s.pending.has(id): return {}
+		var owned:Variant=s.owned.get(id)
+		if not owned is Dictionary or owned.get("instance_id")!=id or not ITEM.has(owned.get("base_id")): return {}
+		if not found.is_empty(): return {} # ambiguous receipt, not a claim
+		found={"name":_item_name(owned),"none_evacuated":branch=="evacuate" and outcome.get("secured_now") is Array \
+			and outcome.secured_now.is_empty()}
+	return found
 
 # Compare against the authenticated deployed kit, never arbitrary stash contents.
 # Relics can occupy either slot; neither comparison is silently substituted.
@@ -396,11 +511,54 @@ func _toggle_insurance(id: String) -> void:
 	_notice = "" if result.ok else _gear_error(result)
 	refresh("insurance")
 
+func _repair_wear(s:Dictionary,id:String)->Dictionary:
+	var item: Variant=s.get("owned",{}).get(id)
+	var wear: Variant=s.get("wear",{}).get(id)
+	if s.get("phase")!="finished" or not item is Dictionary or item.instance_id!=id or not wear is Dictionary \
+			or _bases.get(item.base_id,{}).get("slot")!="relic":
+		return {}
+	return wear
+
+func _request_repair(id:String) -> void:
+	var s:=_snapshot
+	var wear:=_repair_wear(s,id)
+	var status:Dictionary=s.get("repair",{})
+	if not _gear_open or not _gear_slot.is_empty() or wear.is_empty() or status.get("charges",0)<1 \
+			or not status.get("profile_revision") is int:
+		return
+	var item:Dictionary=s.owned[id]
+	var title:="%s · %s"%[_item_name(item),id.left(6)]
+	var axis:="Свойство"
+	for roll:Dictionary in item.explicit_rolls:
+		if roll.affix_id==wear.affix_id:
+			axis=Folio.AXES.get(roll.axis,"Свойство")
+			break
+	_ask({"kind":"repair","run_id":s.run_id,"expected_profile_revision":status.profile_revision,"instance_id":id},
+		"Починить «%s»? %s: %d → %d. Будет потрачен 1 заряд ремонта."%[title,axis,wear.to,wear.from],
+		"Починить · 1 заряд","repair_"+id)
+
+func _repair_list(owned:Dictionary)->void:
+	var status:Dictionary=_snapshot.get("repair",{})
+	if status.is_empty(): return
+	var worn:Array=[]
+	for id:String in owned:
+		if not _repair_wear(_snapshot,id).is_empty(): worn.append(id)
+	if worn.is_empty(): return
+	worn.sort()
+	_label(_list,"Ремонт реликвий  ·  зарядов: %d"%status.charges,17,CYAN)
+	for id:String in worn:
+		var title:="%s · %s"%[_item_name(owned[id]),id.left(6)]
+		if status.charges>0:
+			_action("repair_"+id,"Починить  /  "+title,_request_repair.bind(id))
+		else:
+			_label(_list,"Изношено: "+title+"  ·  нет заряда ремонта",16,QUIET)
+
 func _gear_view(owned: Dictionary) -> void:
 	_label(_list,_gear_summary(),17,CYAN)
 	if _gear_slot.is_empty():
 		_action("gear_back","Назад в лагерь  ·  сохранить выбор до старта",_leave_gear)
 		_label(_list,"За две разные сигнатуры: +1 к настройке. При гибели незакреплённая добыча пропадает; одно свойство незастрахованного предмета может ослабнуть на 1. Страхуется один взятый предмет.",16,QUIET)
+		_repair_list(owned)
 		for slot in Catalog.MAIN_SLOTS + Catalog.RELIC_SLOTS:
 			var id: String = _prepared_gear.get(slot,"")
 			if id.is_empty() and _compatible(owned,slot).is_empty(): continue
@@ -452,6 +610,9 @@ func _clear_selection() -> void:
 	_notice = ""
 	refresh("gear_back")
 
+func _launch_entropy() -> PackedByteArray:
+	return Crypto.new().generate_random_bytes(16)
+
 func _launch(light := false) -> Dictionary:
 	var gear: Dictionary = {} if light else _prepared_gear.duplicate()
 	var insurance := "" if light else _insured
@@ -461,7 +622,7 @@ func _launch(light := false) -> Dictionary:
 			_notice = _gear_error(result)
 			refresh()
 			return result
-	var entropy := Crypto.new().generate_random_bytes(16)
+	var entropy := _launch_entropy()
 	if entropy.size() != 16: return {"ok":false,"error":"entropy"}
 	var run_id := "quarry-" + entropy.hex_encode()
 	var command := {"kind":"launch","run_id":run_id,"seed":int(entropy.decode_u32(0) & 0x7fffffff),"archetype":_selected,"selection":gear,"insured":insurance}
@@ -475,7 +636,10 @@ func _enter(n: Dictionary) -> void:
 	if n.role != "evac":
 		_send(cmd)
 	else:
-		_ask(cmd,"Эвакуироваться на подъёмнике? Находки вернутся в лагерь, но этот поход завершится.","Завершить поход","room_"+str(n.id))
+		var prompt:="Эвакуироваться на подъёмнике? Находки вернутся в лагерь, но этот поход завершится."
+		if _snapshot.get("pending",{}).is_empty() and not _beacon_cue(_snapshot,"choose").is_empty():
+			prompt="Эвакуироваться на подъёмнике? Этот поход завершится."
+		_ask(cmd,prompt,"Завершить поход","room_"+str(n.id))
 
 func _secure(item: Dictionary) -> void:
 	_ask({"kind":"secure","run_id":_snapshot.run_id,"node":_snapshot.node,"choice":item.instance_id},"Закрепить «%s»? Вторая находка останется в карьере." % ITEM.get(item.base_id,item.base_id),"Закрепить находку","item_"+str(item.instance_id))
@@ -501,7 +665,17 @@ func _send(cmd: Dictionary) -> Dictionary:
 		return {"ok":false,"error":"stale_view"}
 	_confirm.clear()
 	var result: Dictionary = _session.call("dispatch",cmd.duplicate(true))
-	if not result.get("ok",false) and cmd.get("kind") == "battle":
+	if cmd.get("kind")=="repair":
+		if result.get("ok",false):
+			var item:Dictionary=result.owned[cmd.instance_id]
+			_notice="Починено: "+_item_name(item)+". Потрачен 1 заряд."
+		else:
+			_notice=str({"repair_already_applied":"Этот ремонт уже подтверждён. Заряд повторно не списан.",
+				"repair_stale":"Состояние изменилось. Проверь реликвию снова.",
+				"repair_unavailable":"Нет заряда или реликвия больше не изношена.",
+				"repair_item":"Реликвия не найдена в хранилище."}.get(result.get("error"),
+				"Ремонт не подтверждён. Проверь снаряжение."))
+	elif not result.get("ok",false) and cmd.get("kind") == "battle":
 		_notice = ResumeNotice.describe(str(result.get("error","недоступно")),false)
 	else:
 		_notice = "" if result.get("ok",false) else ("Действие не принято: " + str(result.get("error","недоступно")))

@@ -3,6 +3,7 @@ extends Control
 const C := preload("res://core/combat/fixture_combat.gd")
 const F := preload("res://art/quarry/footprint.gd")
 const Animator := preload("res://art/pixel_quarry/animator.gd")
+const WardGlyph:=preload("res://art/pixel_quarry/trail_ward_cues/presentation.gd")
 const SignatureView := preload("res://ui/duel/signature_view.gd")
 const FAN_COLD := Color("#91bfc2")
 const FAN_LIVE := Color("#80e5de")
@@ -25,6 +26,7 @@ const ASSETS := {
 	"slab_7": preload("res://art/pixel_quarry/slab_7.png"),
 	"set_bench": preload("res://art/pixel_quarry/bench.png"),
 	"set_furnace": preload("res://art/pixel_quarry/furnace.png"),
+	"set_gallery_inlay": preload("res://art/pixel_quarry/gallery_inlay.png"),
 	"set_fissure": preload("res://art/pixel_quarry/fissure.png"),
 	"set_crystals": preload("res://art/pixel_quarry/crystals.png"),
 	"set_wreck": preload("res://art/pixel_quarry/wreck.png"),
@@ -43,6 +45,19 @@ var _pulse := {}
 var art_enabled := true # Regression view: do not hide hazards when no actor art is shown.
 
 var _reduced_effects := false
+var _gallery_detail := false
+var _ordinary_elite_visual := false
+const ELITE_CROSSCUT:=preload("res://art/pixel_quarry/characters/elite_crosscut_brace.png")
+
+func set_ordinary_elite_visual(on:bool)->void:
+	if _ordinary_elite_visual!=on:
+		_ordinary_elite_visual=on
+		queue_redraw()
+
+func set_gallery_detail(on:bool)->void:
+	if _gallery_detail!=on:
+		_gallery_detail=on
+		queue_redraw()
 
 func set_reduced_effects(reduced: bool) -> void:
 	if _reduced_effects == reduced:
@@ -53,6 +68,7 @@ func set_reduced_effects(reduced: bool) -> void:
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	set_process(false)
+	_actors["elite_crosscut_brace"]=ELITE_CROSSCUT
 	for base: String in ["guardian","trapper","sentinel","elite","heart_phase1","heart_phase2"]:
 		var keys: Array = [base]
 		for pose: String in Animator.POSES:
@@ -188,7 +204,7 @@ func _set_ops() -> Array:
 	var objects: Array = [
 		["set_fissure",Vector2(-570,390),Vector2(46,23),2.0,Color.WHITE],
 		["set_fissure",Vector2(890,710),Vector2(50,24),1.0,Color(0.64,0.73,0.75)],
-		["set_furnace",Vector2(660,-440),Vector2(35,45),2.0,Color.WHITE],
+		["set_gallery_inlay" if _gallery_detail else "set_furnace",Vector2(660,-440),Vector2(35,45),2.0,Color.WHITE],
 		["set_crystals",Vector2(-840,550),Vector2(21,40),2.0,Color(0.77,0.90,0.87)],
 		["set_rocks",Vector2(-1040,500),Vector2(24,30),1.0,Color(0.64,0.76,0.78)],
 		["set_wreck",Vector2(1040,-690),Vector2(26,31),1.0,Color(0.71,0.77,0.79)],
@@ -341,6 +357,12 @@ func _actor_ops(p: Vector2, enemy: bool) -> Array:
 	var alive: bool = snapshot.enemy_hp > 0 if enemy else snapshot.hp > 0
 	var pose := animator.frame(snapshot,enemy)
 	var posed_key := key+"_"+pose
+	if _ordinary_elite_visual and not _reduced_effects and enemy and alive and key=="elite" and pose=="windup" \
+			and snapshot.get("outcome")=="running":
+		var danger:=C.hazard(snapshot)
+		if danger.get("shape")=="strip" and not danger.get("behavior")=="lunge" \
+				and int(danger.get("from_tick",0))-int(snapshot.tick) in range(1,9):
+			posed_key="elite_crosscut_brace"
 	if _actors.has(posed_key):
 		key = posed_key
 	elif pose=="dash" and _actors.has(key+"_walk_b"):
@@ -388,11 +410,22 @@ func _travel_ops(player: Vector2) -> Array:
 
 ## Optional screen-space presentation layer. Production arenas add nothing;
 ## passed operations are the actual enemy signals about to be drawn.
-func _below_enemy_signals(_signal_ops: Array, _lunge_ops: Array) -> Array:
-	return []
+func _below_enemy_signals(signal_ops:Array,lunge_ops:Array)->Array:
+	var trail:Dictionary=snapshot.get("trail_study",{}).get("marker",{})
+	if not trail.is_empty() and snapshot.outcome=="running":
+		var accepted:={"ok":true,"state":{"boss":snapshot,"marker":trail},"events":[],"effects":[]}
+		var marker_ops:=WardGlyph.commands("false_trail",accepted,{},screen_point(Vector2(trail.at)),_reduced_effects,0.0,signal_ops+lunge_ops)
+		for op:Dictionary in marker_ops:op["type"]="live_trail_study_glyph"
+		return marker_ops
+	var ward:Dictionary=snapshot.get("ward_study",{}).get("ward",{})
+	if ward.is_empty() or snapshot.outcome!="running":return []
+	var view:={"ok":true,"state":{"boss":snapshot,"ward":ward},"events":[],"effects":[]}
+	var ops:=WardGlyph.commands("ward_post",view,{},screen_point(Vector2(ward.center)),_reduced_effects,0.0,signal_ops+lunge_ops)
+	for op:Dictionary in ops:op["type"]="live_ward_study_glyph"
+	return ops
 
-func _draw_extra_op(_op: Dictionary) -> void:
-	pass
+func _draw_extra_op(op:Dictionary)->void:
+	if op.type in ["live_ward_study_glyph","live_trail_study_glyph"]:WardGlyph.paint(self,[op])
 
 func art_commands() -> Array:
 	var ops: Array = []

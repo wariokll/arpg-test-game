@@ -6,6 +6,7 @@ const I = preload("res://core/items/items.gd")
 const M = preload("res://core/meta/expedition.gd")
 const T = preload("res://core/meta/threat_policy.gd")
 const S = preload("res://core/expedition/signature_policy.gd")
+const WardStudy := preload("res://training/ward_v1_trial/ward_kernel.gd")
 const ADAPTER := "sluice_duel_elite_v1"
 # Deliberately not ADAPTER: never invalidate legacy genesis, hashes, or Meta operation IDs.
 const BOSS_RULES := "quarry_boss_v1"
@@ -65,7 +66,11 @@ static func ticket(s: Dictionary) -> Dictionary:
 	if tier != 0:
 		out.threat = tier
 	out.merge(s.get("signature_plan",{}).get("ticket_extension",{}).duplicate(true))
+	if _ward_boss(s): out[WardStudy.TICKET_KEY]=WardStudy.companion(s[WardStudy.ADMISSION_KEY],s[WardStudy.SELECTED_KEY],WardStudy.choice(s.archetype))
 	return out
+
+static func _ward_boss(s:Dictionary)->bool:
+	return s.has(WardStudy.SELECTED_KEY) and WardStudy.active_admission(s) and encounter(s)=="quarry_boss"
 
 static func _challenge(s: Dictionary) -> String:
 	var data := [ADAPTER,s.graph.version,encounter(s),s.graph.run_id,s.graph.seed,s.archetype,s.path,s.attempt,s.run.payload.loadout]
@@ -73,14 +78,16 @@ static func _challenge(s: Dictionary) -> String:
 	if s.get("threat",0) != 0:
 		data.append_array([T.VERSION,s.threat,combat_threat(s)])
 	data.append_array(s.get("signature_plan",{}).get("challenge_suffix",[]))
+	if _ward_boss(s): data.append(WardStudy.companion(s[WardStudy.ADMISSION_KEY],s[WardStudy.SELECTED_KEY],WardStudy.choice(s.archetype)))
 	return digest(data)
 
 static func _combat(s: Dictionary, frames: Array) -> String:
 	if frames.is_empty() or frames.size() > C.MAX_TICK: return ""
-	var state := C.initial_state(s.archetype,encounter(s),combat_threat(s),
-		s.get("signature_plan",{}).get("rule_ids",[]))
+	var resolver:=WardStudy.bind(ticket(s))
+	if resolver.is_empty(): return ""
+	var state:Dictionary=resolver.initial
 	for f in frames:
-		var step := C.step(state,f)
+		var step:Dictionary=resolver.advance.call(state,f)
 		if not step.ok: return ""
 		state = step.state
 	return state.outcome if state.outcome in ["victory","death","draw"] else ""
@@ -121,6 +128,14 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 				if not cmd[S.STAMP_KEY] is Dictionary or cmd[S.STAMP_KEY] != S.stamp() or cmd.get("boss_rules") != BOSS_RULES:
 					return bad("launch_signature_stamp")
 				keys.append(S.STAMP_KEY)
+			var stamped_ward:=cmd.has(WardStudy.STAMP_KEY)
+			var mode:=WardStudy.choice(cmd.get("archetype"))
+			var earned:=WardStudy.earned_selection(s,cmd.get("selection"),mode) if stamped_ward else {}
+			if stamped_ward:
+				if (earned.is_empty() or tier!=0 or not WardStudy.eligible(s,cmd.get(S.STAMP_KEY),mode)
+					or not S._typed_equal(cmd[WardStudy.STAMP_KEY],WardStudy.stamp(mode))):
+					return bad("ward_study_admission")
+				keys.append(WardStudy.STAMP_KEY)
 			if not _shape(cmd,keys) or not cmd.run_id is String or not cmd.seed is int or not cmd.archetype is String or cmd.archetype not in ["counter","trapper"] or not cmd.selection is Dictionary or not cmd.insured is String:
 				return bad("launch_shape")
 			if s.phase not in ["hub","finished"]: return bad("run_active")
@@ -136,11 +151,34 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 			r = _meta(s,raw,key,"launch",{"seed":cmd.seed,"selection":cmd.selection,"insured":cmd.insured},ops)
 			if not r.ok: return r
 			s.erase("signature_plan")
+			s.erase(WardStudy.SELECTED_KEY)
 			if stamped_signature:
 				var plan := S.resolve(raw,s.profile.payload.owned,s.run.payload.loadout,s.archetype,cmd[S.STAMP_KEY])
 				if not plan.ok: return plan
 				if plan.rule_ids.is_empty(): return bad("inactive_signature_stamp")
 				s.signature_plan = plan
+				if stamped_ward:
+					if plan.rule_ids!=[WardStudy.option(mode)]: return bad("ward_study_loadout")
+					var equipped:Variant=s.run.payload.loadout.equipped.get(earned.slot)
+					if not equipped is Dictionary or equipped.get("instance_id")!=earned.item or not WardStudy.matches_item(equipped,mode):
+						return bad("ward_study_loadout")
+					s[WardStudy.SELECTED_KEY]=earned
+		"repair":
+			if not _shape(cmd,["kind","run_id","expected_profile_revision","instance_id"]) \
+					or not cmd.run_id is String or not cmd.expected_profile_revision is int \
+					or cmd.expected_profile_revision<0 or not cmd.instance_id is String or cmd.instance_id.length()!=64:
+				return bad("repair_shape")
+			if s.phase!="finished": return bad("repair_in_hub_only")
+			if cmd.run_id!=s.graph.get("run_id") or cmd.expected_profile_revision!=s.profile.revision:
+				return bad("repair_stale")
+			var item: Variant=s.profile.payload.owned.get(cmd.instance_id)
+			if not item is Dictionary or item.get("instance_id")!=cmd.instance_id \
+					or not raw.bases.any(func(base: Dictionary)->bool: return base.id==item.base_id and base.slot=="relic"):
+				return bad("repair_item")
+			if not s.profile.payload.wear.has(cmd.instance_id) or s.profile.payload.repair_charges<1:
+				return bad("repair_unavailable")
+			r=_meta(s,raw,key,"repair",{"instance_id":cmd.instance_id},ops)
+			if not r.ok: return r
 		"battle_open":
 			if not _shape(cmd,["kind","run_id","node","challenge"]) or s.phase != "battle" \
 					or cmd.run_id != s.graph.run_id or cmd.node != s.node or cmd.challenge != s.challenge:
@@ -166,6 +204,7 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 						"evac":
 							r=_meta(s,raw,key,"evacuate",{},ops)
 							if not r.ok: return r
+							WardStudy.remember_lift(s,s.last_receipts.back())
 							s.phase="finished"
 							s.outcome="evacuated"
 						_:
@@ -181,6 +220,8 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 				"battle":
 					if not _shape(cmd,["kind","run_id","node","challenge","frames"]) or s.phase!="battle" or cmd.node!=s.node or cmd.challenge!=s.challenge or not cmd.frames is Array:
 						return bad("wrong_challenge")
+					if _ward_boss(s) and s.get("open_battle","")!=s.challenge:
+						return bad("ward_study_battle_not_open")
 					var outcome := _combat(s,cmd.frames)
 					if outcome.is_empty(): return bad("invalid_or_incomplete_replay")
 					s.last_battle=outcome
@@ -215,7 +256,7 @@ static func reduce(raw: Dictionary, prev: Dictionary, cmd: Dictionary) -> Dictio
 
 static func view(s: Dictionary) -> Dictionary:
 	var g: Dictionary=s.graph
-	return {"ok":true,"phase":s.phase,"run_id":g.get("run_id",""),"seed":g.get("seed",0),
+	var out := {"ok":true,"phase":s.phase,"run_id":g.get("run_id",""),"seed":g.get("seed",0),
 		"node":s.node,"archetype":s.archetype,"adapter":ADAPTER,"encounter":encounter(s) if s.phase=="battle" else "","challenge":s.challenge,
 		"choices":W.preview(g,s.node) if s.phase=="choose" else [],
 		"offers":s.items.duplicate(true),"outcome":s.outcome,"last_battle":s.last_battle,
@@ -224,3 +265,7 @@ static func view(s: Dictionary) -> Dictionary:
 		"loadout":s.run.payload.loadout.duplicate(true),"wear":s.profile.payload.wear.duplicate(true),
 		"threat":s.get("threat",0),"ticket":ticket(s),
 		"battle_resumable":s.phase=="battle" and s.get("open_battle","") == s.challenge}
+	# A command precondition and remaining charge, never a new stored field.
+	if s.phase=="finished":
+		out.repair={"profile_revision":s.profile.revision,"charges":s.profile.payload.repair_charges}
+	return out

@@ -11,6 +11,8 @@ const PRACTICE := {
 
 # Tests supply their own empty private directory before the node enters the tree.
 var data_dir_override := ""
+var server_profile_id:="local_player"
+var server_ward_study:=false
 var session := Coordinator.new()
 var visual_effects := preload("res://ui/quarry/visual_effects.gd").new()
 var desk: Control
@@ -41,7 +43,7 @@ func _ready() -> void:
 		if DirAccess.make_dir_recursive_absolute(dir) != OK:
 			_show_problem("Не удалось создать каталог сохранения.")
 			return
-	var opened := session.open_session(dir, Items.copy_v1(), "local_player", [])
+	var opened := session.open_session(dir,Items.copy_v1(),server_profile_id,[],server_ward_study)
 	if not opened.get("ok",false):
 		_show_problem(ResumeNotice.describe(str(opened.get("error","unknown")),true) + "\nПапка профиля: " + dir)
 		return
@@ -98,6 +100,9 @@ func _show_problem(message: String) -> void:
 	status.offset_right = -22
 	status.offset_bottom = -22
 
+func _make_duel(_selected:Dictionary)->Control:
+	return Duel.instantiate()
+
 func _open_duel(ticket: Dictionary) -> void:
 	if _retired_duel_id != 0 or is_instance_valid(_practice):
 		desk.cancel_combat(ticket)
@@ -113,7 +118,7 @@ func _open_duel(ticket: Dictionary) -> void:
 	if not progress.ok:
 		desk.report_battle_checkpoint(ticket,progress.error)
 		return
-	var view: Control = Duel.instantiate()
+	var view: Control = _make_duel(ticket)
 	if not view.begin_challenge(ticket,progress.frames,session.record_battle_frame.bind(ticket.duplicate(true))):
 		view.free()
 		desk.cancel_combat(ticket)
@@ -125,6 +130,9 @@ func _open_duel(ticket: Dictionary) -> void:
 	view.checkpoint_failed.connect(_on_checkpoint_failed.bind(view))
 	desk.hide()
 	add_child(view)
+	# This is only a static prop on the verified standard Gallery arena.
+	view.arena.set_gallery_detail(ticket.get("node")=="gallery" and ticket.get("encounter")=="fixture")
+	view.arena.set_ordinary_elite_visual(ticket.get("node")=="gate" and ticket.get("encounter")=="quarry_elite")
 	view.arena.set_reduced_effects(visual_effects.reduced)
 	_pause_button = Button.new()
 	_pause_button.text = "Пауза"
@@ -250,6 +258,10 @@ func _toggle_pause() -> void:
 		_pause_panel.hide()
 		_pause_panel.queue_free()
 		_pause_panel=null
+
+func _input(event:InputEvent)->void:
+	if _paused and is_instance_valid(active_duel):
+		active_duel.observe_paused_ward_input(event)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_instance_valid(active_duel):

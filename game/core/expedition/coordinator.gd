@@ -8,10 +8,12 @@ const T = preload("res://core/meta/threat_policy.gd")
 const Progress = preload("res://core/expedition/battle_progress.gd")
 const Store = preload("res://core/meta/checkpoint_store.gd")
 const Catalog = preload("res://core/items/item_catalog.gd")
+const WardStudy := preload("res://training/ward_v1_trial/ward_kernel.gd")
 const FORMAT := "expedition_journal_v2"
 const MAX_EVENT := 4 * 1024 * 1024
 const MAX_RECORDS := 4096
 var _root := ""
+var _ward_study:=false
 var _raw := {}
 var _profile_id := ""
 var _starting := []
@@ -27,13 +29,17 @@ var _phase_for_test := Callable()
 func _bad(reason: String) -> Dictionary:
 	return {"ok":false,"error":reason}
 
-func open_session(dir: String, item_catalog: Dictionary, profile_id: String, starting_items: Array = []) -> Dictionary:
+func open_session(dir:String,item_catalog:Dictionary,profile_id:String,starting_items:Array=[],ward_study:=false)->Dictionary:
 	_state={}
 	_battle={}
+	if (ward_study and (not WardStudy.profile_id_valid(profile_id) or not starting_items.is_empty()
+		or dir.simplify_path().get_file()!=profile_id)):
+		return _bad("ward_study_new_profile_required")
 	if Store._root(dir)==null: return _bad("private_directory_required")
 	if not Catalog.prepare(item_catalog).ok: return _bad("invalid_catalog")
 	if not M.new_pair(item_catalog,profile_id,starting_items).ok: return _bad("invalid_genesis")
 	_root=dir
+	_ward_study=ward_study
 	_raw=item_catalog.duplicate(true)
 	_profile_id=profile_id
 	_starting=starting_items.duplicate(true)
@@ -93,6 +99,7 @@ func dispatch(command: Dictionary) -> Dictionary:
 	if command.has("boss_rules"): return _bad("unexpected_boss_rules")
 	if command.has("threat_stamp"): return _bad("unexpected_threat_stamp")
 	if command.has(S.STAMP_KEY): return _bad("unexpected_signature_stamp")
+	if command.has(WardStudy.STAMP_KEY): return _bad("unexpected_ward_study_stamp")
 	if command.has("threat") and (command.get("kind") != "launch" or T.normalize(command.threat) < 0):
 		return _bad("invalid_requested_threat")
 	# Reject oversized frames before hashing or writing; snapshots are never inputs.
@@ -157,17 +164,26 @@ func _tip(s: Dictionary, seq: int, event_digest: String) -> Dictionary:
 
 func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) -> Dictionary:
 	var files:=d.get_files()
+	var format:=WardStudy.JOURNAL if _ward_study else FORMAT
 	if not d.file_exists("genesis"):
 		if not opening or not files.is_empty() or d.get_directories().size()!=1 or d.is_link("genesis"): return _bad("unrecognized_directory")
-		var gen:={"format":FORMAT,"adapter":A.ADAPTER,"profile_id":_profile_id,"items":_starting,"catalog":A.digest(_raw)}
+		var gen:={"format":format,"adapter":A.ADAPTER,"profile_id":_profile_id,"items":_starting,"catalog":A.digest(_raw)}
 		if not _write(d,"genesis",gen): return _bad("genesis_write")
 	var gen:=_read(d,"genesis")
-	if gen.is_empty() or gen.data.get("format")!=FORMAT or gen.data.get("adapter")!=A.ADAPTER or gen.data.get("profile_id")!=_profile_id or gen.data.get("catalog")!=A.digest(_raw) or not gen.data.get("items") is Array:
+	if gen.is_empty() or gen.data.get("format")!=format or gen.data.get("adapter")!=A.ADAPTER or gen.data.get("profile_id")!=_profile_id or gen.data.get("catalog")!=A.digest(_raw) or not gen.data.get("items") is Array:
 		return _bad("genesis_mismatch")
-	if not _starting.is_empty() and _starting!=gen.data.items: return _bad("genesis_items")
+	if (_ward_study and not gen.data.items.is_empty()) or (not _starting.is_empty() and _starting!=gen.data.items): return _bad("genesis_items")
 	var init:=M.new_pair(_raw,_profile_id,gen.data.items)
 	if not init.ok: return _bad("invalid_genesis")
 	var s:=A.blank(init)
+	if _ward_study:
+		# Only the already read, canonical, committed genesis can admit the
+		# experience. This ID is neither a scene hint nor a caller field.
+		if not A._shape(gen.data,["format","adapter","profile_id","items","catalog"]):
+			return _bad("ward_study_genesis_shape")
+		var binding:=WardStudy.genesis_binding(gen.data.profile_id,gen.digest)
+		if binding.is_empty(): return _bad("ward_study_genesis_binding")
+		s[WardStudy.ADMISSION_KEY]=binding
 	for dir in d.get_directories():
 		if dir not in ["ledger","route.lock",Progress.FOLDER] or d.is_link(dir): return _bad("foreign_directory")
 	var events:={}
@@ -209,7 +225,7 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 		var saved: Dictionary=event.data.command
 		var id:=A.digest(saved)
 		if by_command.has(id): return _bad("repeated_journal_entry")
-		var step:=A.reduce(_raw,s,saved)
+		var step:=_reduce_route(s,saved)
 		if not step.ok: return _bad("historical_command_rejected")
 		before_tail=_heads(s)
 		ops.append_array(step.ops)
@@ -263,27 +279,52 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 				var proposed := cmd.duplicate(true)
 				proposed[S.STAMP_KEY] = S.stamp()
 				var candidate := A.digest(proposed)
-				if by_command.has(candidate) or A.wants_signature_stamp(_raw,s,cmd):
+				var mode:=WardStudy.choice(cmd.get("archetype"))
+				if _ward_study and tier==0 and not mode.is_empty() and not by_command.has(candidate):
+					var trial:=proposed.duplicate(true)
+					trial[WardStudy.STAMP_KEY]=WardStudy.stamp(mode)
+					var trial_key:=A.digest(trial)
+					# Never recompute capability for an exact already-admitted
+					# intent after its ownership/revision context has moved on.
+					if by_command.has(trial_key):
+						cmd=trial
+						key=trial_key
+					elif A.wants_signature_stamp(_raw,s,cmd) and WardStudy.eligible(s,proposed[S.STAMP_KEY],mode) and not WardStudy.earned_selection(s,cmd.get("selection"),mode).is_empty():
+						cmd=trial
+						key=trial_key
+				if not by_command.has(key) and not cmd.has(WardStudy.STAMP_KEY) and (by_command.has(candidate) or A.wants_signature_stamp(_raw,s,cmd)):
 					cmd = proposed
 					key = candidate
 
 	if by_command.has(key):
 		if not _typed_equal(by_command[key],cmd): return _bad("command_digest_conflict")
+		# A replayed repair never spends again or masquerades as a new repair.
+		if cmd.get("kind")=="repair":
+			return _bad("repair_already_applied" if s.phase=="finished" and cmd.run_id==s.graph.run_id else "repair_stale")
 		res=view()
 		res.retry=true
 		return res
 	# Reserve the terminal route event before issuing a durable live ticket.
 	if seq>=MAX_RECORDS or (cmd.get("kind") == "battle_open" and seq+2 > MAX_RECORDS):
 		return _bad("journal_full")
-	var step:=A.reduce(_raw,s,cmd)
+	var ward_terminal:bool=cmd.get("kind")=="battle" and s.phase=="battle" and A._ward_boss(s)
+	if ward_terminal:
+		var ticket:=A.ticket(s)
+		if cmd.get("run_id")!=ticket.run_id or cmd.get("node")!=ticket.node or cmd.get("challenge")!=ticket.challenge:
+			return _bad("wrong_challenge")
+		if s.get("open_battle","")!=ticket.challenge:
+			return _bad("ward_study_battle_not_open")
+		# Require the exact already accepted terminal tape BEFORE proposing
+		# route/result operations. No unauthenticated full-tape shortcut.
+		var proved:=_verify_terminal_tape(d,ticket,cmd.get("frames"))
+		if not proved.ok:return proved
+	var step:=_reduce_route(s,cmd,seq+1)
 	if not step.ok: return step
 	if cmd.get("kind") == "battle_open" and not Progress.prepare(d,A.ticket(s)):
 		return _bad("battle_progress_prepare")
-	if cmd.get("kind") == "battle" and s.get("open_battle","") == s.challenge:
-		var persisted := Progress.read(d,A.ticket(s))
-		if not persisted.ok: return persisted
-		if persisted.state.outcome == "running" or not _typed_equal(persisted.frames,cmd.frames):
-			return _bad("battle_progress_mismatch")
+	if not ward_terminal and cmd.get("kind") == "battle" and s.get("open_battle","") == s.challenge:
+		var proved:=_verify_terminal_tape(d,A.ticket(s),cmd.frames)
+		if not proved.ok:return proved
 	_state={} # only publish a view after the required Meta checkpoint(s)
 	var event:={"prev":prev,"seq":seq+1,"command":cmd}
 	if not _write(d,_entry(seq+1,"event"),event): return _bad("intent_unconfirmed")
@@ -298,6 +339,18 @@ func _work(d: DirAccess, cmd: Dictionary, opening: bool, live_dispatch: bool) ->
 	res=view()
 	res.retry=false
 	return res
+
+## Same pure reducer on both paths. Only a new append receives its verified index;
+## historical replay is never subject to new admission policy.
+func _reduce_route(prev: Dictionary, cmd: Dictionary, _append_seq := 0) -> Dictionary:
+	return A.reduce(_raw,prev,cmd)
+
+func _verify_terminal_tape(d:DirAccess,ticket:Dictionary,frames:Variant)->Dictionary:
+	var persisted:=Progress.read(d,ticket)
+	if not persisted.ok:return persisted
+	if persisted.state.outcome=="running" or not _typed_equal(persisted.frames,frames):
+		return _bad("battle_progress_mismatch")
+	return {"ok":true}
 
 func _typed_equal(a: Variant,b: Variant) -> bool:
 	if typeof(a)!=typeof(b): return false

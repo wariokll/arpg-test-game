@@ -1,7 +1,7 @@
 extends RefCounted
 ## Fixed-width append-only transcript for one authorised encounter.
 const C := preload("res://core/combat/fixture_combat.gd")
-const S := preload("res://core/expedition/signature_policy.gd")
+const WardStudy := preload("res://training/ward_v1_trial/ward_kernel.gd")
 const FOLDER := "battle_progress"
 const FIELDS := 14
 const HASH := 32
@@ -81,12 +81,10 @@ static func read(root: DirAccess, ticket: Dictionary) -> Dictionary:
 	if data.size() != file.get_length():
 		return _bad("battle_progress_read")
 	var rolling := _seed(ticket)
-	var profile := S.decode_ticket(ticket.origin,ticket)
-	if not profile.ok:
+	var resolver:=WardStudy.bind(ticket)
+	if resolver.is_empty():
 		return _bad("battle_progress_context")
-	var state := C.initial_state(ticket.origin,ticket.encounter,ticket.get("threat",0),profile.rule_ids)
-	if state.is_empty():
-		return _bad("battle_progress_context")
+	var state:Dictionary=resolver.initial
 	var frames := []
 	var pos := 0
 	while pos+ROW <= data.size():
@@ -95,7 +93,7 @@ static func read(root: DirAccess, ticket: Dictionary) -> Dictionary:
 		if rolling != data.slice(pos+FIELDS,pos+ROW):
 			return _bad("battle_progress_checksum")
 		var frame := _decode(payload)
-		var step := C.step(state,frame)
+		var step:Dictionary=resolver.advance.call(state,frame)
 		if not step.ok:
 			return _bad("battle_progress_replay")
 		state = step.state
@@ -105,12 +103,17 @@ static func read(root: DirAccess, ticket: Dictionary) -> Dictionary:
 	# A full-sized inconsistent record is NOT an interrupted suffix.
 	if pos != data.size() and state.outcome != "running":
 		return _bad("battle_progress_after_terminal")
-	return {"ok":true,"frames":frames,"state":state,"chain":rolling}
+	return {"ok":true,"frames":frames,"state":state,"chain":rolling,"resolver":resolver}
 
 static func append(root: DirAccess, ticket: Dictionary, cached: Dictionary, frame: Dictionary, phase: Callable) -> Dictionary:
 	if not exists(root,ticket):
 		return _bad("battle_progress_missing")
-	var step := C.step(cached.state,frame)
+	var resolver:Variant=cached.get("resolver")
+	if not resolver is Dictionary or typeof(resolver.get("matches"))!=TYPE_CALLABLE \
+			or typeof(resolver.get("advance"))!=TYPE_CALLABLE or not resolver.matches.is_valid() \
+			or not resolver.advance.is_valid() or not resolver.matches.call(ticket):
+		return _bad("battle_progress_context")
+	var step:Dictionary=resolver.advance.call(cached.state,frame)
 	if not step.ok:
 		return _bad("battle_frame_"+step.error)
 	var pos: int = cached.frames.size()*ROW
