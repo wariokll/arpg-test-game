@@ -132,9 +132,12 @@ func finish(path: String) -> bool:
 	var policy := "chute" if lane=="gallery" else "axis"
 	var played := tape(lane,policy)
 	var mismatched := tape(lane,"axis" if lane=="gallery" else "chute")
+	var opposite := "floodgate" if lane=="gallery" else "gallery"
+	var opposite_win := tape(opposite,"axis" if opposite=="floodgate" else "chute")
 	if not check(not played.is_empty() and played.state.outcome=="victory"
 			and [played.state.tick,played.state.hp]==([119,6] if lane=="gallery" else [113,12]),"reuse independently established winning tape"):return false
 	if not check(not mismatched.is_empty() and mismatched.state.outcome!="victory","other room's policy does not win"):return false
+	if not check(not opposite_win.is_empty() and opposite_win.state.outcome=="victory","other room genuinely wins its own exact tape"):return false
 	var foreign := ticket.duplicate(true)
 	foreign.scope="a".repeat(64)
 	var other_room := read_data(OS.get_environment("ARPG_INGRESS_PEER_TICKET"))
@@ -150,6 +153,7 @@ func finish(path: String) -> bool:
 			and complete(co,foreign,played.frames).get("error")=="ingress_wrong_ticket"
 			and complete(co,other_room,played.frames).get("error")=="ingress_wrong_ticket"
 			and complete(co,ticket,suffix).get("error")=="ingress_invalid_tape"
+			and not complete(co,ticket,opposite_win.frames).ok
 			and complete(co,ticket,mismatched.frames).get("error")=="ingress_not_won"
 			and complete(co,ticket,played.frames.slice(0,played.frames.size()-1)).get("error")=="ingress_not_won"
 			and manifest(path)==bytes,"no bypass/foreign scope/foreign door/prefix/suffix/mismatched tactic can write"):return false
