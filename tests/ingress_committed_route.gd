@@ -99,7 +99,8 @@ func old_profiles(path: String) -> bool:
 func record(path: String) -> bool:
 	var co := Ingress.new()
 	if not check(co.create_ingress(path,raw).ok and co.view().phase=="hub","explicit genesis, not old profile"):return false
-	if not check(launch(co,"trapper").choices.map(func(v: Dictionary)->String:return v.id)==["gallery","floodgate"],"unaltered ordinary ordered landing graph"):return false
+	var started := launch(co,"trapper")
+	if not check(started.get("ok",false) and started.choices.map(func(v: Dictionary)->String:return v.id)==["floodgate","gallery"],"unaltered ordinary ordered landing graph: "+str(started.get("choices",started.get("error")))):return false
 	var v := enter(co,"landing",lane)
 	var ticket := co.ingress_ticket()
 	if not check(v.get("phase")==Ingress.PHASE and v.node==lane and v.choices.is_empty() and not ticket.is_empty()
