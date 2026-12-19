@@ -40,6 +40,38 @@ if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$ingress_routes/viewport.log"
 grep -Eq '^INGRESS ROUTES VIEWPORT checks=[1-9][0-9]* failures=0 lanes=4 same_beacon=true replay=true no_files=true$' "$ingress_routes/viewport.log"
 grep -Fxq 'INGRESS TRAPPER TERMINALS doors=2 paired_controls=2 exact_cross=2 same_beacon=true replay=true no_files=true' "$ingress_routes/viewport.log"
 
+# Source-only proof of the distinct, explicitly entered ingress journal.
+ingress_commit="$(mktemp -d "$run/arpg-ingress-commit.XXXXXXXX")"
+for lane in gallery floodgate; do
+  ingress_lane="$ingress_commit/$lane"
+  mkdir -p "$ingress_lane"/{data,config,cache,tmp,home}
+  mkdir -p "$ingress_lane/data/godot/app_userdata/ARPG Test Game"
+done
+for phase in record finish cold broken; do
+  for lane in gallery floodgate; do
+    ingress_lane="$ingress_commit/$lane"
+    peer=floodgate
+    [[ "$lane" != floodgate ]] || peer=gallery
+    ingress_data="$ingress_lane/data"
+    if [[ "$phase" == finish ]]; then
+      ingress_reject_home="$ingress_lane/reject-data/godot/app_userdata/ARPG Test Game/quarry_ingress"
+      mkdir -p "$ingress_reject_home"
+      cp -a -- "$ingress_data/godot/app_userdata/ARPG Test Game/quarry_ingress/ingress_split_v1" "$ingress_reject_home/"
+      rm -- "$ingress_reject_home/ingress_split_v1/000002.tip"
+    elif [[ "$phase" == broken ]]; then
+      ingress_data="$ingress_lane/reject-data"
+    fi
+    ARPG_INGRESS_COMMITTED_ROOT="$ingress_lane" ARPG_INGRESS_PEER_TICKET="$ingress_commit/$peer/ticket.bin" \
+      HOME="$ingress_lane/home" XDG_DATA_HOME="$ingress_data" XDG_CONFIG_HOME="$ingress_lane/config" \
+      XDG_CACHE_HOME="$ingress_lane/cache" TMPDIR="$ingress_lane/tmp" \
+      timeout --kill-after=5s 45s "$godot" --headless --path "$root/game" \
+      --log-file "$ingress_lane/$phase.engine.log" --script "$root/tests/ingress_committed_route.gd" \
+      -- "$phase" "$lane" 2>&1 | tee "$ingress_lane/$phase.log"
+    if grep -Eq 'SCRIPT ERROR:|(^|[[:space:]])ERROR:' "$ingress_lane/$phase.log" "$ingress_lane/$phase.engine.log"; then exit 1; fi
+    grep -Eq "^INGRESS COMMITTED $lane $phase checks=[1-9][0-9]* failures=0$" "$ingress_lane/$phase.log"
+  done
+done
+
 mkdir -p "$run/resume-notice-ledger"
 "$godot" --headless --path "$root/game" --script "$root/tests/battle_resume_notice.gd" -- "$run/resume-notice-ledger" 2>&1 | tee "$run/resume-notice.log"
 "$godot" --headless --path "$root/game" --script "$root/tests/action_registry_v2.gd" 2>&1 | tee "$run/action-registry.log"
