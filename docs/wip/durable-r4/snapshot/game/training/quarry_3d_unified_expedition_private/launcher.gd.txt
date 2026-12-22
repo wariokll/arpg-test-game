@@ -1,0 +1,216 @@
+extends "res://training/quarry_3d_crash_resume_private/launcher.gd"
+## One opt-in and one stock request. Only the exact existing presentation
+## adapters are selected; profile, Core, WAL, commands and Meta stay stock.
+const ViewGraph:=preload("res://core/world/expedition_graph.gd")
+const ViewAuthority:=preload("res://core/expedition/authority.gd")
+const ViewCompare:=preload("res://core/expedition/signature_policy.gd")
+const ViewGateArt:=preload("res://training/early_guard_gate_preview/gate_assets.gd")
+const ViewSluiceArt:=preload("res://training/earned_trail_t55_3d_private/assets.gd")
+const ViewHeartArt:=preload("res://training/early_guard_heart_preview/heart_assets.gd")
+const ViewGateDuel:=preload("res://training/quarry_3d_gantry_resume_private/gate_duel.gd")
+const ViewHeartDuel:=preload("res://training/quarry_3d_heart_resume_private/duel.gd")
+const VIEW_GANTRY:={
+	"elite":"f58c6934ceabf311651a73cc4a561a4bb55d08343e4bdbb2e99dff2136d5859d",
+	"arena":"1051d690f6927e2f3a8057bd462328212f79c32b6899ae6ab160f1c4ac236390",
+}
+const VIEW_HEART:={
+	"heart":"96b878196c8599df26c85cee7ee8617389a88272970ac27d4abdeeb66a085ff5",
+	"arena":"5cee66cbb9b91f7bde135b577dccaf38f81f3d267b85056cf1b1e0c2be45ced2",
+}
+var _view_intent:Dictionary={}
+var _heart_mount:Dictionary={}
+var _fresh_mount:Dictionary={}
+
+func _line(value:String,sz:int,color:Color)->void:
+	if value.begins_with("В 3D: новый бой Стража в Галерее"):
+		value="У Стража без особых правил: Галерея, подходящие Ворота и Сердце могут быть в 3D с первого боя в новом приватном походе через Галерею и Маяк.\nПосле «Продолжить 3D-профиль» Ворота могут быть в 3D. Сердце — при продолжении его боя или если сохранение открыто уже у входа к нему; иначе первый бой — 2D.\nВорота и Сердце без точных моделей, а также прочие бои — 2D. Галерея без моделей не открывается."
+	super._line(value,sz,color)
+
+func _open_profile(dir:String)->Dictionary:
+	_heart_mount={}
+	_fresh_mount={}
+	var previous:Variant=session
+	var root_dir:=Coordinator.Store._root(dir)
+	var fresh_before:=_mount_mode=="new_campaign" and dir==_campaign_path() and root_dir!=null \
+		and root_dir.get_files().is_empty() and root_dir.get_directories().is_empty()
+	var admitted:=super._open_profile(dir)
+	if admitted.ok and fresh_before and session==previous and session.get_script()==Coordinator:
+		_bind_new_mount(root_dir)
+	if not admitted.ok or _mount_mode!="continue_campaign" or session.get_script()!=CommittedCampaign:
+		return admitted
+	var view:Dictionary=session.view()
+	if view.get("phase")=="battle" and view.get("node")=="breach" and not view.get("battle_resumable",false):
+		# Only an actual committed Continue at this already-entered room.
+		# Entering Breach later, even on this same mount, does not arm it.
+		_heart_mount={"session":session,"ticket":session.challenge_ticket().duplicate(true),
+			"seq":session._route_seq,"tip":session._tip_file_sha}
+	return admitted
+
+func _bind_new_mount(d:DirAccess)->void:
+	var g:Dictionary=session._read(d,"genesis")
+	var raw:Dictionary=g.get("data",{})
+	var tip:Dictionary=session._read(d,"000000.tip").get("data",{})
+	var expected:=Kit.genesis_binding(ID_3D,g.get("digest",""))
+	var head:Array=session._heads(session._state)
+	var ledger:=Coordinator.Store.load(_campaign_path().path_join("ledger"))
+	var view:Dictionary=session.view()
+	if session._route_seq!=0 or view.get("phase")!="hub" or not view.get("run_id","").is_empty() \
+			or session._root!=_campaign_path() or session._profile_id!=ID_3D or expected.is_empty() \
+			or raw.get("profile_id")!=ID_3D or raw.get("format")!=Kit.JOURNAL or raw.get("items")!=[] \
+			or not ViewCompare._typed_equal(expected,session._state.get(Kit.ADMISSION_KEY,{})) \
+			or not ViewCompare._typed_equal(tip,{"seq":0,"event":g.digest,"heads":head}) or not ledger.ok or ledger.head!=head:
+		return
+	_fresh_mount={"session":session,"genesis":FileAccess.get_sha256(_campaign_path().path_join("genesis")),
+		"binding":expected,"tip0":session._tip_file_sha,"launch":{}}
+
+func _make_desk()->Control:
+	var view:=super._make_desk()
+	if not _fresh_mount.is_empty() and _fresh_mount.session==session:_fresh_mount["desk"]=view
+	return view
+
+func _fresh_context()->bool:
+	if _fresh_mount.is_empty() or not is_instance_valid(session) or not is_instance_valid(desk) \
+			or _fresh_mount.session!=session or _fresh_mount.get("desk")!=desk or desk._session!=session \
+			or session.get_script()!=Coordinator or session._root!=_campaign_path() or session._profile_id!=ID_3D:
+		return false
+	return _slot()=="present" and ViewCompare._typed_equal(_fresh_mount.binding,session._state.get(Kit.ADMISSION_KEY,{})) \
+		and FileAccess.get_sha256(session._root.path_join("genesis"))==_fresh_mount.genesis \
+		and FileAccess.get_sha256(session._root.path_join("000000.tip"))==_fresh_mount.tip0 \
+		and FileAccess.get_sha256(session._root.path_join(session._entry(session._route_seq,"tip")))==session._tip_file_sha
+
+func _fresh_launch(ticket:Dictionary)->Dictionary:
+	# The first accepted launch (not a caller flag) and real Gallery enter
+	# bind only this run. Verify its first tip and current canonical graph.
+	if not _fresh_context() or not _fresh_mount.launch.is_empty() or session._route_seq!=2 or not _gallery_scope(ticket):
+		return {}
+	var v:Dictionary=session.view()
+	if v.get("phase")!="battle" or v.get("threat",0)!=0 or v.get("battle_resumable",false) \
+			or session._state.get("path")!=["gallery"] or session._state.get("boss_rules","")!=ViewAuthority.BOSS_RULES \
+			or not ViewCompare._typed_equal(session._state.get("graph",{}),ViewGraph.for_run(v.run_id,v.seed)):
+		return {}
+	var d:=Coordinator.Store._root(session._root)
+	if d==null:return {}
+	var row:Dictionary=session._read(d,"000001.event")
+	var body:Dictionary=row.get("data",{})
+	var t:Dictionary=session._read(d,"000001.tip").get("data",{})
+	var command:Dictionary=body.get("command",{})
+	if body.get("seq",-1)!=1 or body.get("prev")!=_fresh_mount.binding.genesis_sha or t.get("seq",-1)!=1 \
+			or t.get("event")!=row.get("digest") or command.get("kind")!="launch" or command.get("run_id")!=v.run_id \
+			or command.get("seed")!=v.seed or command.get("archetype")!="counter" or command.get("selection")!={} \
+			or command.get("boss_rules")!=ViewAuthority.BOSS_RULES:
+		return {}
+	return {"run_id":v.run_id,"seed":v.seed,"event":FileAccess.get_sha256(session._root.path_join("000001.event")),
+		"tip":FileAccess.get_sha256(session._root.path_join("000001.tip"))}
+
+func _fresh_run(v:Dictionary)->bool:
+	if not _fresh_context() or _fresh_mount.launch.is_empty():return false
+	var k:Dictionary=_fresh_mount.launch
+	return v.get("run_id")==k.run_id and v.get("seed")==k.seed \
+		and FileAccess.get_sha256(session._root.path_join("000001.event"))==k.event \
+		and FileAccess.get_sha256(session._root.path_join("000001.tip"))==k.tip
+
+func _request_matches(ticket:Dictionary,current:Dictionary)->bool:
+	return ViewCompare._typed_equal(ticket,current) and ViewCompare._typed_equal(ticket,desk._requested)
+
+func _view_kind(ticket:Dictionary,require_request:=true)->String:
+	if not is_instance_valid(desk) or not desk.is_visible_in_tree() or not is_instance_valid(session) \
+			or is_instance_valid(active_duel) or is_instance_valid(_practice) or _retired_duel_id!=0 or not _ticket.is_empty():
+		return ""
+	if desk._session!=session or session._root!=_campaign_path() or session._profile_id!=ID_3D or not session._ward_study \
+			or session._route_seq<1 or session._tip_file_sha.is_empty():
+		return ""
+	if ticket.size()!=5 or not ticket.has_all(["run_id","node","challenge","origin","encounter"]) \
+			or ticket.get("origin")!="counter" or not ViewCompare._typed_equal(ticket,session.challenge_ticket()) \
+			or (require_request and not _request_matches(ticket,session.challenge_ticket())):
+		return ""
+	var wanted:String=ticket.get("node","")
+	if wanted not in ["gate","breach"]:return ""
+	var view:Dictionary=session.view()
+	var fresh:=_fresh_run(view)
+	if session.get_script()!=CommittedCampaign and not fresh:return ""
+	if view.get("phase")!="battle" or view.get("node")!=wanted or view.get("threat",0)!=0 or view.get("run_id")!=ticket.run_id:
+		return ""
+	var opened:bool=view.get("battle_resumable",false)
+	if opened and session._state.get("open_battle","")!=ticket.challenge:return ""
+	var graph:Dictionary=session._state.get("graph",{})
+	if graph.is_empty() or not ViewCompare._typed_equal(graph,ViewGraph.for_run(view.run_id,view.seed)):return ""
+	var path:Variant=session._state.get("path")
+	if not path is Array or path.is_empty() or path.back()!=wanted or ViewGraph.follow(graph,path)!=wanted:return ""
+	var room:Dictionary=graph.get("nodes",{}).get(wanted,{})
+	if wanted=="gate":
+		if fresh and path!=["gallery","beacon","gate"]:return ""
+		var kind:String=room.get("profile","")
+		return kind if ticket.encounter=="quarry_elite" and room.get("role")=="elite" and kind in ["gantry_elite","sluice_elite"] else ""
+	if ticket.encounter!="quarry_boss" or session._state.get("boss_rules","")!=ViewAuthority.BOSS_RULES \
+			or path not in [["gallery","beacon","breach"],["gallery","beacon","gate","breach"]]:
+		return ""
+	return "neutral_heart" if room.get("role")=="boss" and room.get("profile")=="breach" and room.get("terrain")=="basin" else ""
+
+func _pending_heart_intent(current:Dictionary)->bool:
+	return not _heart_mount.is_empty() and _heart_mount.session==session \
+		and _heart_mount.seq==session._route_seq and _heart_mount.tip==session._tip_file_sha \
+		and ViewCompare._typed_equal(_heart_mount.ticket,current) and _view_kind(current,false)=="neutral_heart" \
+		and not session.view().get("battle_resumable",false)
+
+func _opening_proof()->Dictionary:
+	return {"session":session,"seq":session._route_seq,"tip":session._tip_file_sha}
+
+func _open_duel(ticket:Dictionary)->void:
+	var current:Dictionary=session.challenge_ticket() if is_instance_valid(session) else {}
+	var launch:=_fresh_launch(current)
+	var cold_first:=_pending_heart_intent(current)
+	var fresh_kind:=_view_kind(current,false) if not current.is_empty() and _fresh_run(session.view()) else ""
+	if (cold_first or not fresh_kind.is_empty() or not launch.is_empty()) and not _request_matches(ticket,current):return
+	var kind:=_view_kind(ticket)
+	var first:bool=cold_first or (not fresh_kind.is_empty() and not session.view().get("battle_resumable",false))
+	if kind=="neutral_heart" and not first and not session.view().get("battle_resumable",false):
+		kind="" # warm first Fight retains the inherited 2D flow
+	var proof:=_opening_proof() if first or not launch.is_empty() else {}
+	_view_intent={"kind":kind,"ticket":ticket.duplicate(true),"proof":proof} if not kind.is_empty() else {}
+	# One inherited stock Host open. The Gallery admission/assets stay in
+	# their existing launcher. Capture the new run only after real Gallery.
+	super._open_duel(ticket)
+	_view_intent={}
+	if not launch.is_empty() and is_instance_valid(active_duel) and active_duel.get_script()==Gallery \
+			and _fresh_context() and _confirmed_open(ticket,proof):
+		_fresh_mount.launch=launch
+	if cold_first and session.view().get("battle_resumable",false):_heart_mount={}
+
+func _confirmed_open(ticket:Dictionary,proof:Dictionary)->bool:
+	if proof.is_empty() or proof.session!=session or session._route_seq!=proof.seq+1 \
+			or session._tip_file_sha.is_empty() or session._tip_file_sha==proof.tip \
+			or not ViewCompare._typed_equal(ticket,session.challenge_ticket()) \
+			or not session.view().get("battle_resumable",false) or session._state.get("open_battle","")!=ticket.challenge:
+		return false
+	var wal:Dictionary=session._battle
+	var snapshot:Dictionary=wal.get("state",{})
+	if not wal.get("ok",false) or not wal.get("frames",[null]).is_empty() or snapshot.get("tick",-1)!=0 \
+			or snapshot.get("outcome")!="running" or snapshot.get("encounter","fixture")!=ticket.encounter or snapshot.get("threat",0)!=0:
+		return false
+	var d:=Coordinator.Store._root(session._root)
+	if d==null:return false
+	var recorded:Dictionary=session._read(d,session._entry(session._route_seq,"event")).get("data",{})
+	var command:={"kind":"battle_open","run_id":ticket.run_id,"node":ticket.node,"challenge":ticket.challenge}
+	return recorded.get("seq",-1)==session._route_seq and ViewCompare._typed_equal(recorded.get("command",{}),command)
+
+func _make_duel(ticket:Dictionary)->Control:
+	if _view_intent.is_empty() or not ViewCompare._typed_equal(ticket,_view_intent.ticket):
+		return super._make_duel(ticket)
+	if not _view_intent.proof.is_empty() and (_view_kind(ticket)!=_view_intent.kind or not _confirmed_open(ticket,_view_intent.proof)):
+		return super._make_duel(ticket)
+	var art:Dictionary
+	match _view_intent.kind:
+		"gantry_elite":art=ViewGateArt.scan(VIEW_GANTRY)
+		"sluice_elite":art=ViewSluiceArt.scan("gate","sluice_elite","counter")
+		"neutral_heart":art=ViewHeartArt.scan(VIEW_HEART)
+		_:return super._make_duel(ticket)
+	if not art.ok:return super._make_duel(ticket)
+	if _view_intent.kind=="neutral_heart":
+		var h:=ViewHeartDuel.new()
+		h.heart_scenes=art.scenes
+		h.exact_ticket=ticket.duplicate(true)
+		return h
+	var g:=ViewGateDuel.new()
+	g.gate_scenes=art.scenes.duplicate()
+	g.exact_ticket=ticket.duplicate(true)
+	return g

@@ -1,0 +1,51 @@
+extends "res://ui/duel/duel.gd"
+## Capture only accepted stock replay samples for the passive Heart rig.
+## The stock Duel owns Core, live input, WAL callback and settlement.
+const HeartArena:=preload("res://training/early_guard_heart_preview/heart_arena.gd")
+var heart_scenes:Dictionary={}
+var exact_ticket:Dictionary={}
+var _watching:=false
+var _art_start:Dictionary={}
+var _art_steps:Array[Dictionary]=[]
+
+func _ready()->void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	grow_horizontal=Control.GROW_DIRECTION_BOTH
+	grow_vertical=Control.GROW_DIRECTION_BOTH
+	super._ready()
+
+func _make_arena()->Control:
+	var a:=HeartArena.new()
+	a.heart_scenes=heart_scenes.duplicate()
+	return a
+
+func begin_challenge(ticket:Variant,confirmed_frames:Array=[],record:Callable=Callable())->bool:
+	if not ticket is Dictionary or ticket.size()!=5 or ticket.get("origin")!="counter" \
+			or ticket.get("node")!="breach" or ticket.get("encounter")!="quarry_boss" \
+			or not SignaturePolicy._typed_equal(exact_ticket,ticket):
+		return false
+	_watching=not confirmed_frames.is_empty()
+	var accepted:=super.begin_challenge(ticket,confirmed_frames,record)
+	_watching=false
+	if not accepted:_clear_art()
+	return accepted
+
+func _step_challenge(before:Dictionary,frame:Variant)->Dictionary:
+	var result:=super._step_challenge(before,frame)
+	if _watching and result.ok:
+		if _art_start.is_empty():_art_start=before
+		_art_steps.append({"state":result.state,"events":result.events,"frame":frame})
+	return result
+
+func _start_from(initial:Dictionary,confirmed_frames:Array=[])->void:
+	super._start_from(initial,confirmed_frames)
+	if initial.outcome=="running" and not _art_start.is_empty() and _art_steps.size()==confirmed_frames.size() \
+			and _art_steps[-1].state==initial:
+		arena.observe_snapshot(_art_start,[],{})
+		for p:Dictionary in _art_steps:
+			arena.observe_snapshot(p.state,p.events,p.frame)
+	_clear_art()
+
+func _clear_art()->void:
+	_art_start={}
+	_art_steps.clear()

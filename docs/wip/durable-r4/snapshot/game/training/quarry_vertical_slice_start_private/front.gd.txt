@@ -1,0 +1,388 @@
+extends Control
+## Only the front desk and session lifetime. All launches use the accepted
+## first-player action and its preflight. No combat/gear/settlement dispatch.
+const Palette:=preload("res://ui/quarry/skin.gd")
+const DURABLE_ENTRY:="res://training/quarry_3d_unified_expedition_private/start.tscn"
+const DURABLE_FILES:={
+	"res://training/quarry_3d_resume_private/launcher.gd":"6637d84fa28ff78375476d81dccff532417c6e2a334a55c6b99d808a4d73a358",
+	"res://training/quarry_3d_resume_private/start.tscn":"f34d0f73e5a6719cf8f9eb806e34b7448ac29de1a84d6dd800bd5169c3b497e6",
+	"res://training/quarry_3d_crash_resume_private/duel.gd":"1cc9013087310f5d67e9a7d2e3ec47f98058d93a492c3be8c43b844fd777e113",
+	"res://training/quarry_3d_crash_resume_private/launcher.gd":"3c3b2ccf6dd16d32014b49d6ef999de0ccd5cc394435e54b90f33f7b183f6397",
+	"res://training/quarry_3d_crash_resume_private/start.tscn":"660e80ca76c1e264fa035f77fe65ce9ec58b7ca85709f59bceda987091ed6505",
+	"res://training/quarry_3d_gantry_resume_private/gate_duel.gd":"0e1ad752583e289eca9510a3fab8b30d7a7dbba7ccdf241dd21ea2b54b4d6b8f",
+	"res://training/quarry_3d_heart_resume_private/duel.gd":"512e53460475ae932ae2c6fe4b6594c8b065c0d077b5875f8169ca134770856d",
+	"res://training/quarry_3d_unified_expedition_private/launcher.gd":"7d56e75160a14732d94b75c788669c19c3906daa8e7301b9671f943a8634daea",
+	"res://training/quarry_3d_unified_expedition_private/start.tscn":"388bf573bb1e3c410d87876bf11081622f581e2d896c21e8e7c7d8826e56ae2e"}
+const ROUTES:={
+	"guard":{"scene":"res://training/gate_camp_after_clear_full_3d_private/host.tscn",
+		"scene_sha":"1991a7fdb1632519d8e60a6620ac0467be3f269d0d4a2e420bb5c0a10f0fbc92",
+		"code":"res://training/gate_camp_after_clear_full_3d_private/host.gd",
+		"code_sha":"2dbdc9e9f17826ece73e0050ac6530555c53f2cf518b2b02dda0f88e8240d1a7",
+		"name":"Путь Стража · T0 → T1",
+		"note":"Страж с первого вылета. Ворота и Подъёмник, затем Сердце T0. Победа и выбранная добыча открывают добровольный полный T1."},
+	"trail":{"scene":"res://training/earned_trail_full_3d_private/host.tscn",
+		"scene_sha":"81d417c2b2e47ccaffe0caca427aceb2aafc355e8a6fe4932df037daefe1ae3b",
+		"code":"res://training/earned_trail_full_3d_private/host.gd",
+		"code_sha":"fb306052efa4a2dd4bd6cc99edd89ee10861b7866a5ff8cbdcaf5af25882cc4f",
+		"name":"Путь Ловчего · Ложный след T0",
+		"note":"Сначала Страж: Галерея, Маяк, Ворота и вывоз Линзы. Второй вылет — Ловчий. Линза выбирается в лагере вручную; T1 в этом пути нет."}}
+@onready var slot:Control=$"../AttemptSlot"
+var active:Control
+var durable:Control
+var route:=""
+var selected:=""
+var page:="landing"
+var rows:Dictionary={}
+var generation:=0
+var armed:Dictionary={}
+var held:Dictionary={}
+var drain:Dictionary={}
+var window_focused:=true
+var plate:ColorRect
+var stack:VBoxContainer
+var leave_button:Button
+var former_owner:WeakRef
+var former_button:=""
+var former_process_mode:int=Node.PROCESS_MODE_INHERIT
+
+func _ready()->void:
+	leave_button=Button.new()
+	leave_button.name="menu_return"
+	leave_button.text="В главное меню · F2 / Start"
+	Palette.button(leave_button)
+	add_child(leave_button)
+	leave_button.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
+	leave_button.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+	leave_button.offset_left=-211;leave_button.offset_right=-12
+	leave_button.offset_top=10;leave_button.offset_bottom=47
+	leave_button.hide()
+	_show("landing","guard")
+
+func _label(words:String,px:int,tone:Color=Palette.INK)->void:
+	var l:=Palette.label(words,px,tone)
+	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	stack.add_child(l)
+
+func _row(id:String,words:String,strong:=false)->void:
+	var b:=Button.new()
+	b.name=id
+	b.text=words
+	b.custom_minimum_size.y=36
+	Palette.button(b,strong)
+	stack.add_child(b)
+	rows[id]=b
+
+func _disarm()->void:
+	for input:String in held:drain[input]=true
+	armed.clear()
+	generation+=1
+
+func _drop_card()->void:
+	rows.clear()
+	if is_instance_valid(plate):
+		remove_child(plate)
+		plate.queue_free()
+	plate=null
+
+func _make_card(translucent:bool)->void:
+	plate=ColorRect.new()
+	plate.color=Color(0.07,0.04,0.03,.82) if translucent else Color("#211b17")
+	add_child(plate)
+	plate.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var center:=CenterContainer.new()
+	plate.add_child(center)
+	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var card:=Palette.box(Color("#2e231d"),Color("#775846"),20,16)
+	card.custom_minimum_size.x=minf(620.,maxf(320.,get_viewport_rect().size.x-64.))
+	center.add_child(card)
+	stack=VBoxContainer.new()
+	stack.add_theme_constant_override("separation",8)
+	card.add_child(stack)
+
+func _show(next:String,focus:String="",notice:String="")->void:
+	_disarm()
+	_drop_card()
+	page=next
+	_update_return()
+	if page in ["live","durable"]:return
+	_make_card(page=="leave")
+	_label("КАРЬЕР · ЧАСТНЫЙ 3D-СРЕЗ",14,Palette.AMBER)
+	match page:
+		"landing":
+			_label("Выберите путь",29)
+			_label("Два пути без сохранений и отдельный сохраняемый профиль. Находки между ними не переносятся.",15,Palette.SOFT)
+			_row("guard",ROUTES.guard.name,true)
+			_label("Страж в каждом вылете. Добровольный полный T1 после победы T0 и выбора собственной добычи.",15,Palette.SOFT)
+			_row("trail",ROUTES.trail.name)
+			_label("Первый вылет — Страж за Линзой. Ловчий — второй вылет T0, без T1.",15,Palette.SOFT)
+			_row("durable","Сохраняемый маршрут Стража")
+			_label("Отдельный профиль. Подходящие бои Стража в Галерее, у Ворот и в Сердце доступны в 3D. Условия — в меню профиля.",15,Palette.SOFT)
+			if not notice.is_empty():_label(notice,15,Palette.AMBER)
+		"prepare":
+			_label(ROUTES[selected].name,26)
+			_label(ROUTES[selected].note,17)
+			_label("Первый бой начинается без снаряжения и без прежней коллекции.",15,Palette.SOFT)
+			_row("back","Назад к путям")
+			_row("begin","Начать первый вылет · Страж",true)
+		"leave":
+			_label("Вернуться в главное меню?",26)
+			if _surface()=="result":_label("Результат остаётся открытым, пока вы не подтвердите выход.",16)
+			else:_label("Можно остаться в текущем маршруте с теми же находками и решением.",16)
+			_label("После выхода эта RAM-сессия закончится. Другой путь начнётся пустым.",15,Palette.SOFT)
+			_row("stay","Остаться · Esc")
+			_row("leave_ok","Закончить сессию · в меню",true)
+	_label("Выбор: Tab / Shift+Tab или крестовина · Подтвердить: Enter, ЛКМ или A · Назад: B",13,Palette.SOFT)
+	var choose:String=focus if rows.has(focus) else rows.keys()[0]
+	rows[choose].grab_focus()
+
+func _surface()->String:
+	if not is_instance_valid(active):return "menu"
+	var v:Dictionary=active.v
+	if active._running() or active.paused:return "fight"
+	if route=="guard":
+		var phase:String=v.get("phase","")
+		if phase in ["finished","next_done","third_done"]:return "result"
+		if phase in ["battle","gate_battle","heart_battle","next_battle","third_battle"]:return "fight"
+		return "safe"
+	if route=="trail":
+		var part:String=v.get("part","")
+		var stock:Dictionary=v.get("stock",{})
+		if part=="camp":return "safe" # Source Lift is a handoff, not full-route terminal.
+		if part=="stopped" or v.get("proof_complete",false) or (part=="second" and stock.get("phase")=="finished"):return "result"
+		return "fight" if stock.get("phase")=="battle" else "safe"
+	return "fight"
+
+func _update_return()->void:
+	if not is_instance_valid(leave_button):return
+	var surface:=_surface()
+	var durable_page:=page=="durable"
+	var can_leave:=_durable_can_exit() if durable_page else page=="live" and surface in ["safe","result"]
+	var title:="К путям · F2 / Start" if durable_page else "В главное меню · F2 / Start"
+	if leave_button.text!=title:leave_button.text=title
+	if not can_leave and leave_button.has_focus():leave_button.release_focus()
+	leave_button.visible=can_leave
+	leave_button.focus_mode=FOCUS_ALL if can_leave and surface=="result" else FOCUS_NONE
+
+func _process(_delta:float)->void:
+	_update_return()
+	if page=="leave":
+		var f:=get_viewport().gui_get_focus_owner()
+		if not f in rows.values():rows.stay.grab_focus()
+
+static func _exact(path:String,digest:String)->bool:
+	return FileAccess.file_exists(path) and FileAccess.get_sha256(path)==digest
+
+func _begin_actual()->void:
+	if page!="prepare" or is_instance_valid(active) or not ROUTES.has(selected):return
+	var spec:Dictionary=ROUTES[selected]
+	if not _exact(spec.scene,spec.scene_sha) or not _exact(spec.code,spec.code_sha) 			or not ResourceLoader.exists(spec.scene,"PackedScene"):
+		_show("landing",selected,"Этот путь недоступен: не совпадает принятый игровой вход.")
+		return
+	var scene:=ResourceLoader.load(spec.scene,"PackedScene") as PackedScene
+	var candidate:Node=scene.instantiate() if scene!=null else null
+	if not candidate is Control:
+		if candidate!=null:candidate.free()
+		_show("landing",selected,"Этот игровой экран не собрался. Другой путь остаётся доступен.")
+		return
+	route=selected
+	active=candidate
+	slot.add_child(active)
+	active.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_show("live")
+	# Equivalent to the existing first control, not a bypassing dispatch.
+	if route=="guard" and active.v.phase=="fresh" and active.fourth.commands().is_empty():
+		active._choose_role("counter")
+	elif route=="trail" and active.v.part=="mode" and active.run.commands().is_empty():
+		active._begin()
+	_update_return()
+
+func _enter_durable()->void:
+	if page!="landing" or is_instance_valid(active) or is_instance_valid(durable):return
+	for f:String in DURABLE_FILES:
+		if not _exact(f,DURABLE_FILES[f]):
+			_show("landing","durable","Сохраняемый маршрут недоступен. Пути без сохранений не изменены.")
+			return
+	if not ResourceLoader.exists(DURABLE_ENTRY,"PackedScene"):
+		_show("landing","durable","Сохраняемый маршрут недоступен. Пути без сохранений не изменены.")
+		return
+	var scene:=ResourceLoader.load(DURABLE_ENTRY,"PackedScene") as PackedScene
+	var candidate:Node=scene.instantiate() if scene!=null else null
+	if not candidate is Control:
+		if candidate!=null:candidate.free()
+		_show("landing","durable","Сохраняемый маршрут не открылся.")
+		return
+	# Only the accepted scene owns profile discovery, admission, and writes.
+	# In particular this chooser does not probe any path under user://.
+	durable=candidate
+	_show("durable")
+	slot.add_child(durable)
+	durable.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_update_return()
+
+func _durable_can_exit()->bool:
+	if page!="durable" or not is_instance_valid(durable) or is_instance_valid(durable.active_duel) \
+		or is_instance_valid(durable._practice) or durable._retired_duel_id!=0 or not durable._ticket.is_empty() \
+		or not durable._mount_mode.is_empty():return false
+	if is_instance_valid(durable._menu):
+		# Do not dismiss an unsent creation confirmation from behind it.
+		return not durable._back_enabled
+	return is_instance_valid(durable.desk) and durable.desk.is_visible_in_tree() \
+		and durable.desk._confirm.is_empty() and durable.desk._requested.is_empty() and not durable.desk._gear_open
+
+func _exit_durable()->void:
+	if not _durable_can_exit():return
+	var old:=durable
+	durable=null
+	slot.remove_child(old)
+	old.queue_free()
+	# Unmount the view only. There is deliberately no save/commit on Back.
+	_show("landing","durable")
+
+func _confirm_return()->void:
+	if page!="live" or _surface() not in ["safe","result"]:return
+	var f:=get_viewport().gui_get_focus_owner()
+	former_owner=weakref(f) if is_instance_valid(f) and (f==leave_button or active.is_ancestor_of(f)) else null
+	former_button=""
+	if former_owner!=null:
+		for id:String in active.buttons:
+			if active.buttons[id]==f:former_button=id;break
+	former_process_mode=active.process_mode
+	active.process_mode=Node.PROCESS_MODE_DISABLED
+	if is_instance_valid(f):f.release_focus()
+	_show("leave","stay")
+
+func _stay()->void:
+	if page!="leave" or not is_instance_valid(active):return
+	_show("live")
+	active.process_mode=former_process_mode
+	var f:Control=former_owner.get_ref() as Control if former_owner!=null else null
+	if not _can_restore_focus(f) and active.buttons.has(former_button):f=active.buttons[former_button]
+	if _can_restore_focus(f):f.grab_focus()
+	former_owner=null
+	former_button=""
+
+func _can_restore_focus(f:Control)->bool:
+	return is_instance_valid(f) and not f.is_queued_for_deletion() and f.is_visible_in_tree() \
+		and f.focus_mode!=FOCUS_NONE and (not f is BaseButton or not f.disabled) \
+		and (f==leave_button or active.is_ancestor_of(f))
+
+func _return_to_landing()->void:
+	if page!="leave" or not is_instance_valid(active):return
+	var prefer:=route
+	var old:=active
+	active=null
+	route="";selected=""
+	slot.remove_child(old)
+	old.queue_free()
+	former_owner=null;former_button=""
+	_show("landing",prefer)
+
+func _the_action(id:String)->void:
+	match id:
+		"guard","trail":
+			if page=="landing":selected=id;_show("prepare","back")
+		"back":
+			if page=="prepare":_show("landing",selected)
+		"begin":_begin_actual()
+		"durable":_enter_durable()
+		"durable_return":_exit_durable()
+		"return":_confirm_return()
+		"stay":_stay()
+		"leave_ok":_return_to_landing()
+		_:
+			var b:=_pad_child_button()
+			if b!=null and id=="child:%d"%b.get_instance_id():b.pressed.emit()
+
+func _pad_child_button()->Button:
+	if page!="live" or not is_instance_valid(active) or active._running():return null
+	var b:=get_viewport().gui_get_focus_owner() as Button
+	return b if b!=null and b in active.buttons.values() and _can_restore_focus(b) else null
+
+func _intent(e:InputEvent,key:int)->String:
+	if page=="durable":
+		if not _durable_can_exit():return ""
+		if key==KEY_F2:return "durable_return"
+		if e is InputEventMouseButton and Rect2(Vector2.ZERO,leave_button.size).has_point(leave_button.get_global_transform_with_canvas().affine_inverse()*e.position):
+			return "durable_return"
+		return ""
+	if key==KEY_F2:return "return" if page=="live" and _surface() in ["safe","result"] else ""
+	if key==KEY_ESCAPE:
+		return "stay" if page=="leave" else ("back" if page=="prepare" else "")
+	if e is InputEventJoypadButton and key==KEY_ENTER:
+		var b:=_pad_child_button()
+		if b!=null:return "child:%d"%b.get_instance_id()
+	var targets:=rows if page!="live" else ({"return":leave_button} if leave_button.visible and _surface() in ["safe","result"] else {})
+	for id:String in targets:
+		var b:Button=targets[id]
+		if not b.is_visible_in_tree():continue
+		if (e is InputEventKey or e is InputEventJoypadButton) and b.has_focus():return id
+		if e is InputEventMouseButton and Rect2(Vector2.ZERO,b.size).has_point(b.get_global_transform_with_canvas().affine_inverse()*e.position):return id
+	return ""
+
+func _input(e:InputEvent)->void:
+	var input:=""
+	var key:=KEY_NONE
+	if e is InputEventKey:
+		key=e.physical_keycode if e.physical_keycode!=0 else e.keycode
+		if key==KEY_TAB and page not in ["live","durable"]:
+			get_viewport().set_input_as_handled()
+			if e.pressed and not e.echo and not rows.is_empty():
+				var values:=rows.values()
+				var i:=values.find(get_viewport().gui_get_focus_owner())
+				var next:=0 if i<0 else posmod(i+(-1 if e.shift_pressed else 1),values.size())
+				values[next].grab_focus()
+			return
+		if key not in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE,KEY_F2,KEY_ESCAPE]:return
+		input="k:%d:%d" % [e.device,key]
+	elif e is InputEventJoypadButton:
+		input="j:%d:%d" % [e.device,e.button_index]
+		var pending:=held.has(input) or drain.has(input)
+		var f:=get_viewport().gui_get_focus_owner()
+		if e.button_index in [JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_DOWN] and page not in ["live","durable"]:
+			get_viewport().set_input_as_handled()
+			if e.pressed and window_focused:
+				var values:=rows.values()
+				var i:=values.find(f)
+				values[posmod(i+(-1 if e.button_index==JOY_BUTTON_DPAD_UP else 1),values.size())].grab_focus()
+			return
+		match e.button_index:
+			JOY_BUTTON_A:key=KEY_ENTER
+			JOY_BUTTON_B:
+				if page in ["live","durable"] and not pending:return
+				key=KEY_ESCAPE
+			JOY_BUTTON_START:
+				if not _durable_can_exit() and (page!="live" or _surface() not in ["safe","result"]) and not pending:return
+				key=KEY_F2
+			_:return
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:input="m:%d" % e.device
+	else:return
+	var was_held:=held.has(input)
+	var echo:bool=e is InputEventKey and e.echo
+	if e.pressed:
+		if not echo:held[input]=true
+	else:held.erase(input)
+	if drain.has(input):
+		if e.pressed and not was_held and not echo and window_focused:drain.erase(input)
+		else:
+			if not e.pressed:drain.erase(input)
+			get_viewport().set_input_as_handled()
+			return
+	var id:=_intent(e,key)
+	if id.is_empty() and not armed.has(input) and page in ["live","durable"] and key!=KEY_F2:return
+	get_viewport().set_input_as_handled()
+	if not window_focused:return
+	if e.pressed:
+		if not was_held and not echo and not id.is_empty():
+			if e is InputEventMouseButton and rows.has(id):rows[id].grab_focus()
+			armed[input]=[id,generation]
+	elif armed.has(input):
+		var expected:Array=armed[input]
+		armed.erase(input)
+		if expected==[id,generation]:_the_action(id)
+
+func _notification(what:int)->void:
+	if what not in [NOTIFICATION_WM_WINDOW_FOCUS_IN,NOTIFICATION_WM_WINDOW_FOCUS_OUT,
+		NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_FOCUS_OUT]:return
+	window_focused=what in [NOTIFICATION_WM_WINDOW_FOCUS_IN,NOTIFICATION_APPLICATION_FOCUS_IN]
+	_disarm()
+	held.clear()

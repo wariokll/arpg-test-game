@@ -1,0 +1,49 @@
+extends "res://ui/duel/duel.gd"
+## Only captures the existing stock replay for presentation. Never writes
+## WAL, calls the campaign or dispatches a terminal result on its own.
+const GateArena:=preload("res://training/early_guard_gate_preview/gate_arena.gd")
+var gate_scenes:Dictionary={}
+var exact_ticket:Dictionary={}
+var _watching:=false
+var _art_start:Dictionary={}
+var _art_steps:Array[Dictionary]=[]
+
+func _ready()->void:
+	# The stock Duel scene declares these anchors, but this view is created
+	# by the existing factory as a script instance, not that PackedScene.
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	grow_horizontal=Control.GROW_DIRECTION_BOTH
+	grow_vertical=Control.GROW_DIRECTION_BOTH
+	super._ready()
+
+func _make_arena()->Control:
+	var a:=GateArena.new()
+	a.gate_scenes=gate_scenes.duplicate()
+	return a
+
+func begin_challenge(ticket:Variant,confirmed_frames:Array=[],record:Callable=Callable())->bool:
+	if not SignaturePolicy._typed_equal(exact_ticket,ticket) or not ticket is Dictionary 		or ticket.size()!=5 or ticket.get("origin")!="counter" or ticket.get("node")!="gate" 		or ticket.get("encounter")!="quarry_elite":return false
+	_watching=not confirmed_frames.is_empty()
+	var success:=super.begin_challenge(ticket,confirmed_frames,record)
+	_watching=false
+	if not success:_clear_art()
+	return success
+
+func _step_challenge(before:Dictionary,frame:Variant)->Dictionary:
+	var result:=super._step_challenge(before,frame)
+	if _watching and result.ok:
+		if _art_start.is_empty():_art_start=before
+		_art_steps.append({"state":result.state,"events":result.events,"frame":frame})
+	return result
+
+func _start_from(initial:Dictionary,confirmed_frames:Array=[])->void:
+	super._start_from(initial,confirmed_frames)
+	if initial.outcome=="running" and not _art_start.is_empty() and _art_steps.size()==confirmed_frames.size() 		and _art_steps[-1].state==initial:
+		arena.observe_snapshot(_art_start,[],{})
+		for p:Dictionary in _art_steps:
+			arena.observe_snapshot(p.state,p.events,p.frame)
+	_clear_art()
+
+func _clear_art()->void:
+	_art_start={}
+	_art_steps.clear()
